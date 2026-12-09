@@ -45,6 +45,12 @@ def write_canine_map_set(path, content: str, *, complete: bool = True) -> None:
         (path / f"chr{chrom}_recomb.tsv").write_text(content)
 
 
+@pytest.fixture(autouse=True)
+def clear_cache_dir_override(monkeypatch):
+    """Clear host PYLOCUSZOOM_CACHE_DIR so tests control cache resolution explicitly."""
+    monkeypatch.delenv("PYLOCUSZOOM_CACHE_DIR", raising=False)
+
+
 @pytest.fixture
 def cache_home(tmp_path, monkeypatch):
     """Point the platform cache at this test's directory and return its root.
@@ -69,7 +75,7 @@ def serve_chain(monkeypatch):
     def serve(*bodies):
         remaining, urls = list(bodies), []
 
-        def download(url, dest, desc=None):
+        def download(url, dest, desc=None, sha256=None):
             urls.append(url)
             body = remaining.pop(0)
             if isinstance(body, BaseException):

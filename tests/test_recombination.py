@@ -109,6 +109,35 @@ class TestLoadRecombinationMap:
             for record in warning_records
         )
 
+    @pytest.mark.parametrize(
+        "bad_chrom",
+        ["../etc/passwd", "1/2", "1\\2", "1..2", "", "chr", "1\x00"],
+    )
+    def test_rejects_path_traversal_chromosome(self, tmp_path, bad_chrom):
+        """Chromosome identifiers containing path separators or '..' are rejected."""
+        with pytest.raises(ValidationError, match="Invalid chromosome"):
+            load_recombination_map(chrom=bad_chrom, data_dir=str(tmp_path))
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RuntimeError("Symlink loop from Python 3.11/3.12"),
+            OSError("Too many levels of symbolic links"),
+        ],
+    )
+    def test_resolve_failure_in_map_path_is_a_download_error(
+        self, tmp_path, monkeypatch, error
+    ):
+        """Path.resolve RuntimeError/OSError (e.g. symlink loops) raises DataDownloadError."""
+
+        def fail_resolve(self, *args, **kwargs):
+            raise error
+
+        monkeypatch.setattr(Path, "resolve", fail_resolve)
+
+        with pytest.raises(DataDownloadError, match="Could not resolve"):
+            load_recombination_map(chrom=1, data_dir=str(tmp_path))
+
 
 class TestGetRecombinationRateForRegion:
     """Tests for get_recombination_rate_for_region function."""

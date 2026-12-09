@@ -41,6 +41,8 @@ class GenomeBuild:
         ucsc_chrom_renames: ``(code, UCSC name)`` pairs for chromosome codes
             UCSC spells differently, such as PLINK's numeric X codes. The UCSC
             name has no ``chr`` prefix.
+        liftover_chain_sha256: ``(target key, expected SHA-256 hex digest)``
+            pairs pinning immutable registered chain downloads.
     """
 
     key: str
@@ -50,10 +52,15 @@ class GenomeBuild:
     ucsc_genome: Optional[str] = None
     liftover_chains: tuple[tuple[str, str], ...] = ()
     ucsc_chrom_renames: tuple[tuple[str, str], ...] = ()
+    liftover_chain_sha256: tuple[tuple[str, str], ...] = ()
 
     def chain_url(self, target: "GenomeBuild") -> Optional[str]:
         """Return the chain URL lifting this build to ``target``, or None."""
         return dict(self.liftover_chains).get(target.key)
+
+    def chain_sha256(self, target: "GenomeBuild") -> Optional[str]:
+        """Return the expected SHA-256 digest for the chain to ``target``, or None."""
+        return dict(self.liftover_chain_sha256).get(target.key)
 
 
 GENOME_BUILDS: dict[str, GenomeBuild] = {
@@ -72,6 +79,12 @@ GENOME_BUILDS: dict[str, GenomeBuild] = {
                 ),
             ),
             ucsc_chrom_renames=_CANINE_UCSC_RENAMES,
+            liftover_chain_sha256=(
+                (
+                    "canfam4",
+                    "c79c9e7c2a3d546f7a9d7efe27cc8815da611d79adb0da4e4ff1556810f28f48",
+                ),
+            ),
         ),
         GenomeBuild(
             key="canfam4",

@@ -72,7 +72,7 @@ def _first_present(df: pd.DataFrame, candidates: tuple[str, ...]) -> Optional[st
 def _filter_gene(df: pd.DataFrame, gene: str, mode: str) -> pd.DataFrame:
     """Filter eQTL rows to a gene by substring ("contains") or exact match."""
     if mode == "contains":
-        return df[df["gene"].str.contains(gene, case=False, na=False)]
+        return df[df["gene"].str.contains(gene, case=False, na=False, regex=False)]
     return df[df["gene"] == gene]
 
 

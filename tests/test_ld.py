@@ -9,6 +9,7 @@ from pylocuszoom.ld import (
     _add_species_flags,
     build_ld_command,
     build_pairwise_ld_command,
+    calculate_ld,
     calculate_pairwise_ld,
 )
 
@@ -282,3 +283,127 @@ def test_species_has_no_default(entry_point):
     """A canine default read human chromosomes 23-26 as dog autosomes silently."""
     with pytest.raises(TypeError, match="species"):
         entry_point()
+
+
+class TestPlinkArgumentValidation:
+    """Reject untrusted arguments that could inject PLINK CLI flags."""
+
+    @pytest.mark.parametrize(
+        "bad_snp",
+        ["", "-", "--out", "-x", "rs1 rs2", "rs1\t2", "rs1\n--out", "rs1\x00"],
+    )
+    def test_build_ld_command_rejects_unsafe_lead_snp(self, bad_snp):
+        with pytest.raises(ValidationError, match="lead_snp"):
+            build_ld_command(
+                plink_path="/usr/bin/plink1.9",
+                bfile_path="/path/to/data",
+                lead_snp=bad_snp,
+                output_path="/path/to/output",
+                species="canine",
+            )
+
+    @pytest.mark.parametrize(
+        "good_snp", ["rs12345", "1:12345:A:G", "chr1:99:AT:G", "1-12345-A-G"]
+    )
+    def test_build_ld_command_accepts_standard_variant_ids(self, good_snp):
+        cmd = build_ld_command(
+            plink_path="/usr/bin/plink1.9",
+            bfile_path="/path/to/data",
+            lead_snp=good_snp,
+            output_path="/path/to/output",
+            species="canine",
+        )
+        assert cmd[cmd.index("--ld-snp") + 1] == good_snp
+
+    def test_calculate_ld_rejects_leading_dash_before_running_plink(self, tmp_path):
+        for ext in (".bed", ".bim", ".fam"):
+            (tmp_path / f"data{ext}").touch()
+        with patch("pylocuszoom.ld.subprocess.run") as mock_run:
+            with pytest.raises(ValidationError, match="lead_snp"):
+                calculate_ld(
+                    bfile_path=str(tmp_path / "data"),
+                    lead_snp="--script",
+                    plink_path="/usr/bin/plink1.9",
+                    species="canine",
+                )
+        mock_run.assert_not_called()
+
+    @pytest.mark.parametrize("bad_chrom", ["-1", "--out", "1 2", "../1", "", True])
+    def test_build_pairwise_ld_command_rejects_unsafe_chrom(self, bad_chrom):
+        with pytest.raises(ValidationError, match="chrom"):
+            build_pairwise_ld_command(
+                plink_path="/usr/bin/plink1.9",
+                bfile_path="/path/to/data",
+                output_path="/path/to/output",
+                chrom=bad_chrom,
+                species="canine",
+            )
+
+    @pytest.mark.parametrize("bad_bp", [-1, "--out", "100", True])
+    def test_build_pairwise_ld_command_rejects_unsafe_bp(self, bad_bp):
+        with pytest.raises(ValidationError, match="start"):
+            build_pairwise_ld_command(
+                plink_path="/usr/bin/plink1.9",
+                bfile_path="/path/to/data",
+                output_path="/path/to/output",
+                start=bad_bp,
+                species="canine",
+            )
+        with pytest.raises(ValidationError, match="end"):
+            build_pairwise_ld_command(
+                plink_path="/usr/bin/plink1.9",
+                bfile_path="/path/to/data",
+                output_path="/path/to/output",
+                end=bad_bp,
+                species="canine",
+            )
+
+    @pytest.mark.parametrize(
+        "bad_entry", ["", "rs1 rs2", "rs1\nrs2", "rs1\t2", "rs1\x00"]
+    )
+    def test_calculate_pairwise_ld_rejects_unsafe_snp_list_before_plink(
+        self, tmp_path, bad_entry
+    ):
+        for ext in (".bed", ".bim", ".fam"):
+            (tmp_path / f"data{ext}").touch()
+        with patch("pylocuszoom.ld.subprocess.run") as mock_run:
+            with pytest.raises(ValidationError, match="snp_list entry"):
+                calculate_pairwise_ld(
+                    bfile_path=str(tmp_path / "data"),
+                    snp_list=["rs1", bad_entry],
+                    plink_path="/usr/bin/plink1.9",
+                    species="canine",
+                )
+        mock_run.assert_not_called()
+
+    def test_calculate_pairwise_ld_accepts_leading_dash_snp_ids_in_extract_file(
+        self, tmp_path
+    ):
+        """Leading-dash variant IDs are written to --extract file, not CLI flags."""
+        import subprocess
+        from pathlib import Path
+
+        for ext in (".bed", ".bim", ".fam"):
+            (tmp_path / f"data{ext}").touch()
+
+        extracted_lines = []
+
+        def fake_run(cmd, **kwargs):
+            extract_file = cmd[cmd.index("--extract") + 1]
+            extracted_lines.extend(Path(extract_file).read_text().splitlines())
+            out_prefix = cmd[cmd.index("--out") + 1]
+            Path(f"{out_prefix}.snplist").write_text("-var1\n--var2\n")
+            Path(f"{out_prefix}.ld").write_text("1.0 0.5\n0.5 1.0\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch("pylocuszoom.ld.subprocess.run", side_effect=fake_run):
+            matrix, snps = calculate_pairwise_ld(
+                bfile_path=str(tmp_path / "data"),
+                snp_list=["-var1", "--var2"],
+                plink_path="/usr/bin/plink1.9",
+                species="canine",
+            )
+
+        assert extracted_lines == ["-var1", "--var2"]
+        assert snps == ["-var1", "--var2"]
+        assert matrix.loc["-var1", "--var2"] == 0.5

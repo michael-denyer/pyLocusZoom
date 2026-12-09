@@ -412,3 +412,42 @@ def test_figure_title_honors_font_weight(weight, expected):
     )
 
     assert fig.layout.title.text == expected
+
+
+class TestPlotlyHtmlEscaping:
+    """User-supplied titles, panel labels, footers, and annotations are HTML-escaped."""
+
+    def test_titles_and_labels_escape_html_without_escaping_quotes(self):
+        backend = PlotlyBackend()
+        fig, axes = backend.create_figure(height_ratios=[1.0], figsize=(6, 4))
+        payload = "<img src=x onerror=\"alert(1)\"> & '<b>bold</b>'"
+        escaped = (
+            "&lt;img src=x onerror=\"alert(1)\"&gt; &amp; '&lt;b&gt;bold&lt;/b&gt;'"
+        )
+
+        backend.finalize_layout(fig)
+        backend.set_title(axes[0], payload, fontweight="bold")
+        backend.set_title(axes[0], payload, fontweight="normal")
+        backend.set_suptitle(fig, payload, fontweight="bold")
+        backend.add_panel_label(axes[0], payload)
+        backend.add_text(axes[0], 0.5, 0.5, payload)
+        backend.set_footer(fig, payload)
+
+        assert fig.layout.title.text == f"<b>{escaped}</b>"
+        assert "&quot;" not in fig.layout.title.text
+        assert "&#x27;" not in fig.layout.title.text
+        assert [a.text for a in fig.layout.annotations] == [
+            f"<b>{escaped}</b>",
+            escaped,
+            f"<b>{escaped}</b>",
+            escaped,
+            f"<i>{escaped}</i>",
+        ]
+
+    def test_suptitle_normal_weight_escapes_html(self):
+        backend = PlotlyBackend()
+        fig, _ = backend.create_figure(height_ratios=[1.0], figsize=(6, 4))
+
+        backend.set_suptitle(fig, "<script>alert(1)</script>", fontweight="normal")
+
+        assert fig.layout.title.text == "&lt;script&gt;alert(1)&lt;/script&gt;"

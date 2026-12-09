@@ -7,6 +7,7 @@ rather than a fake that could encode the wrong contract.
 """
 
 import gzip
+import hashlib
 import warnings
 
 import pandas as pd
@@ -188,14 +189,94 @@ class TestChainLifter:
 
     def test_reuses_a_cached_chain(self, cache_home, serve_chain):
         downloads = serve_chain()
+        url = "https://example.org/chains/pinToTarget.over.chain.gz"
+        source = GenomeBuild(
+            key="pin",
+            species="x",
+            assembly_name="Pin",
+            liftover_chains=(("tgt", url),),
+            liftover_chain_sha256=(
+                ("tgt", hashlib.sha256(SPLIT_CHAIN_GZ).hexdigest()),
+            ),
+        )
+        target = GenomeBuild(key="tgt", species="x", assembly_name="Tgt")
         (cache_home / "liftover").mkdir(parents=True)
-        (cache_home / "liftover" / "canFam3ToCanFam4.over.chain.gz").write_bytes(
+        (cache_home / "liftover" / "pinToTarget.over.chain.gz").write_bytes(
             SPLIT_CHAIN_GZ
         )
 
-        chain_lifter(self.CANFAM3, self.CANFAM4)
+        lifter = chain_lifter(source, target)
 
         assert downloads == []
+        assert lifter.convert_coordinate("chr1", 999)[0][:2] == ("chr1", 1099)
+
+    def test_cached_chain_with_mismatched_sha256_is_refetched_and_replaced(
+        self, cache_home, serve_chain
+    ):
+        """A parseable stale cached chain with wrong SHA-256 is not trusted."""
+        stale_chain = gzip.compress(
+            b"chain 1000 chr1 5000 + 0 1000 chr1 5000 + 500 1500 1\n1000\n\n"
+        )
+        url = "https://example.org/chains/staleToTarget.over.chain.gz"
+        source = GenomeBuild(
+            key="stale",
+            species="x",
+            assembly_name="Stale",
+            liftover_chains=(("tgt", url),),
+            liftover_chain_sha256=(
+                ("tgt", hashlib.sha256(SPLIT_CHAIN_GZ).hexdigest()),
+            ),
+        )
+        target = GenomeBuild(key="tgt", species="x", assembly_name="Tgt")
+        cached_path = cache_home / "liftover" / "staleToTarget.over.chain.gz"
+        cached_path.parent.mkdir(parents=True)
+        cached_path.write_bytes(stale_chain)
+        downloads = serve_chain(SPLIT_CHAIN_GZ)
+
+        lifter = chain_lifter(source, target)
+
+        assert downloads == [url]
+        assert lifter.convert_coordinate("chr1", 999)[0][:2] == ("chr1", 1099)
+        assert cached_path.read_bytes() == SPLIT_CHAIN_GZ
+
+    def test_cached_chain_sha256_is_checked_before_parsing(
+        self, cache_home, monkeypatch
+    ):
+        """Stale cached bytes fail SHA-256 before pyliftover parses them."""
+        from unittest.mock import MagicMock
+
+        import pyliftover
+
+        url = "https://example.org/chains/badHash.over.chain.gz"
+        source = GenomeBuild(
+            key="badhash",
+            species="x",
+            assembly_name="BadHash",
+            liftover_chains=(("tgt", url),),
+            liftover_chain_sha256=(("tgt", "0" * 64),),
+        )
+        target = GenomeBuild(key="tgt", species="x", assembly_name="Tgt")
+        cached_path = cache_home / "liftover" / "badHash.over.chain.gz"
+        cached_path.parent.mkdir(parents=True)
+        cached_path.write_bytes(SPLIT_CHAIN_GZ)
+
+        parsed = []
+        real_liftover = pyliftover.LiftOver
+
+        def spy_liftover(stream):
+            parsed.append(stream)
+            return real_liftover(stream)
+
+        monkeypatch.setattr(pyliftover, "LiftOver", spy_liftover)
+        response = MagicMock()
+        response.headers = {"content-length": str(len(SPLIT_CHAIN_GZ))}
+        response.iter_content.return_value = iter([SPLIT_CHAIN_GZ])
+        monkeypatch.setattr("pylocuszoom._http.requests.get", lambda *a, **k: response)
+
+        with pytest.raises(DataDownloadError, match="SHA-256 mismatch"):
+            chain_lifter(source, target)
+
+        assert parsed == []
 
     def test_each_registered_chain_downloads_its_own_url(self, cache_home, serve_chain):
         downloads = serve_chain(SPLIT_CHAIN.encode())
@@ -266,9 +347,9 @@ class TestChainLifter:
         serve_chain(self.CORRUPT)
         real_load = _liftover.load_chain
 
-        def load(path):
+        def load(path, *, sha256=None):
             try:
-                return real_load(path)
+                return real_load(path, sha256=sha256)
             except ValidationError:
                 chain_path.write_bytes(good)
                 raise
@@ -332,6 +413,79 @@ class TestChainLifter:
 
         with pytest.raises(OptionalDependencyMissing, match="pip install pyliftover"):
             load_chain(path)
+
+    def test_builtin_chain_passes_pinned_sha256_to_stream_file(
+        self, cache_home, monkeypatch
+    ):
+        received: list[str | None] = []
+
+        def fake_stream(url, dest, desc=None, sha256=None):
+            received.append(sha256)
+            dest.write_bytes(SPLIT_CHAIN_GZ)
+
+        monkeypatch.setattr("pylocuszoom._liftover.stream_file", fake_stream)
+        chain_lifter(self.CANFAM3, self.CANFAM4)
+
+        assert received == [self.CANFAM3.chain_sha256(self.CANFAM4)]
+        assert received[0] == (
+            "c79c9e7c2a3d546f7a9d7efe27cc8815da611d79adb0da4e4ff1556810f28f48"
+        )
+
+    def test_mismatched_chain_sha256_is_rejected_and_not_cached(
+        self, cache_home, monkeypatch
+    ):
+        from unittest.mock import MagicMock
+
+        response = MagicMock()
+        response.headers = {"content-length": str(len(SPLIT_CHAIN_GZ))}
+        response.iter_content.return_value = iter([SPLIT_CHAIN_GZ])
+        monkeypatch.setattr("pylocuszoom._http.requests.get", lambda *a, **k: response)
+
+        with pytest.raises(DataDownloadError, match="SHA-256 mismatch"):
+            chain_lifter(self.CANFAM3, self.CANFAM4)
+
+        assert not (cache_home / "liftover" / "canFam3ToCanFam4.over.chain.gz").exists()
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://example.org/chains/..",
+            "https://example.org/chains/.",
+            "https://example.org/chains/",
+            "https://example.org/chains/..\\evil.chain.gz",
+        ],
+    )
+    def test_chain_url_with_unsafe_filename_is_rejected(self, cache_home, bad_url):
+        source = GenomeBuild(
+            key="bad",
+            species="x",
+            assembly_name="Bad",
+            liftover_chains=(("tgt", bad_url),),
+        )
+        target = GenomeBuild(key="tgt", species="x", assembly_name="Tgt")
+
+        with pytest.raises(ValidationError, match="Invalid liftover chain filename"):
+            chain_lifter(source, target)
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RuntimeError("Symlink loop from Python 3.11/3.12"),
+            OSError("Too many levels of symbolic links"),
+        ],
+    )
+    def test_resolve_failure_in_chain_cache_is_a_download_error(
+        self, cache_home, monkeypatch, error
+    ):
+        from pathlib import Path
+
+        def fail_resolve(self, *args, **kwargs):
+            raise error
+
+        monkeypatch.setattr(Path, "resolve", fail_resolve)
+
+        with pytest.raises(DataDownloadError, match="Could not write liftover chain"):
+            chain_lifter(self.CANFAM3, self.CANFAM4)
 
 
 class TestLiftoverConfig:

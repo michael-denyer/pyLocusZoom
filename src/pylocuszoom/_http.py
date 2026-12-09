@@ -213,7 +213,10 @@ def _stream_to(url: str, partial_path: Path, desc: str, timeout: float) -> None:
     """Stream one response body into partial_path, showing a progress bar."""
     response = requests.get(url, stream=True, timeout=timeout)
     response.raise_for_status()
-    total_size = int(response.headers.get("content-length", 0))
+    try:
+        total_size = max(0, int(response.headers.get("content-length", 0)))
+    except (TypeError, ValueError):
+        total_size = 0
     with (
         open(partial_path, "wb") as f,
         tqdm(

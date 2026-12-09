@@ -19,6 +19,7 @@ Use species-specific recombination maps instead (see recombination.py).
 import functools
 import re
 import warnings
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -56,6 +57,18 @@ def _response_assembly(features: list) -> str:
     return ""
 
 
+def _quote_species_segment(ensembl_species: str) -> str:
+    """Validate and percent-encode an Ensembl species URL path segment.
+
+    ``urllib.parse.quote`` leaves ``.`` and ``..`` intact, which ``urllib3``
+    normalizes out of the request path, so empty and dot-only segments are
+    rejected before building the URL.
+    """
+    if not ensembl_species or ensembl_species in (".", ".."):
+        raise ValidationError(f"Invalid Ensembl species name: {ensembl_species!r}")
+    return quote(ensembl_species, safe="")
+
+
 @functools.lru_cache(maxsize=None)
 def _served_assembly(ensembl_species: str) -> tuple[str, str]:
     """Look up the name and accession of the assembly Ensembl serves.
@@ -65,10 +78,11 @@ def _served_assembly(ensembl_species: str) -> tuple[str, str]:
         features carry, and the INSDC accession, such as ``GCA_018350175.1``.
 
     Raises:
+        ValidationError: If ``ensembl_species`` is empty or a dot path segment.
         EnsemblAPIError: If the lookup fails.
     """
     info = request_json(
-        f"{ENSEMBL_REST_URL}/info/assembly/{ensembl_species}",
+        f"{ENSEMBL_REST_URL}/info/assembly/{_quote_species_segment(ensembl_species)}",
         {},
         error_cls=EnsemblAPIError,
         service="Ensembl",
@@ -251,7 +265,10 @@ def fetch_overlap_frames(
     ensembl_species = get_ensembl_species_name(species)
     chrom_str = normalize_chrom(chrom)
     region = f"{chrom_str}:{start}-{end}"
-    url = f"{ENSEMBL_REST_URL}/overlap/region/{ensembl_species}/{region}"
+    url = (
+        f"{ENSEMBL_REST_URL}/overlap/region/"
+        f"{_quote_species_segment(ensembl_species)}/{quote(chrom_str, safe='')}:{start}-{end}"
+    )
 
     logger.debug(f"Fetching genes and exons from Ensembl: {url}")
 

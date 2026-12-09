@@ -11,8 +11,9 @@ CSV pairs are misses because they cannot prove both frames belong together.
 """
 
 import hashlib
+import io
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
 
 import pandas as pd
@@ -22,6 +23,15 @@ from ._http import staged_path
 from .exceptions import ValidationError
 from .logging import logger
 from .utils import _platform_cache_base, normalize_chrom
+
+# Generous cap (100 MiB) on an uncompressed CSV member in a gene cache archive.
+# Ensembl/UCSC queries cover at most 5 Mb (~tens to hundreds of KB of CSV), so
+# anything larger indicates a corrupted or crafted archive (zip bomb).
+_MAX_CACHE_MEMBER_BYTES = 100 * 1024 * 1024
+
+
+class _OversizedCacheMemberError(Exception):
+    """Raised when a cached ZIP member exceeds ``_MAX_CACHE_MEMBER_BYTES``."""
 
 
 def cache_root(source: str) -> Path:
@@ -81,7 +91,7 @@ def cache_key(
     entry written before builds were tracked, whose assembly is unknowable.
     """
     key_str = f"{species}_{chrom}_{start}_{end}_{build_token}"
-    return hashlib.md5(key_str.encode()).hexdigest()[:16]
+    return hashlib.md5(key_str.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
 def _entry_file(
@@ -98,6 +108,41 @@ def _entry_file(
     return species_dir / f"annotations_{key}.zip"
 
 
+def _read_zip_csv(
+    archive: ZipFile, member_name: str, *, max_bytes: int | None = None
+) -> pd.DataFrame:
+    """Read an uncompressed CSV member from ``archive``, enforcing ``max_bytes``.
+
+    Only ``ZIP_STORED`` members (what ``save_annotations`` writes) with
+    matching stored and declared sizes are accepted before opening the member,
+    preventing pre-limit decompression (e.g. BZIP2/LZMA zip bombs).
+    """
+    limit = _MAX_CACHE_MEMBER_BYTES if max_bytes is None else max_bytes
+    info = archive.getinfo(member_name)
+    if info.compress_type != ZIP_STORED:
+        raise BadZipFile(
+            f"Cache member {member_name!r} uses unsupported compression "
+            f"{info.compress_type}; expected ZIP_STORED"
+        )
+    if info.compress_size != info.file_size:
+        raise BadZipFile(
+            f"Cache member {member_name!r} stored size {info.compress_size} does not "
+            f"match declared size {info.file_size}"
+        )
+    if info.file_size > limit:
+        raise _OversizedCacheMemberError(
+            f"Cache member {member_name!r} declared size {info.file_size} exceeds "
+            f"limit of {limit} bytes"
+        )
+    with archive.open(info) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise _OversizedCacheMemberError(
+            f"Cache member {member_name!r} read size exceeds limit of {limit} bytes"
+        )
+    return pd.read_csv(io.BytesIO(raw))
+
+
 def load_annotations(
     cache_dir: Path,
     species: str,
@@ -110,8 +155,10 @@ def load_annotations(
     entry = _entry_file(cache_dir, species, chrom, start, end, build_token)
     try:
         with ZipFile(entry) as archive:
-            with archive.open("genes.csv") as genes, archive.open("exons.csv") as exons:
-                result = GeneAnnotations(pd.read_csv(genes), pd.read_csv(exons))
+            result = GeneAnnotations(
+                _read_zip_csv(archive, "genes.csv"),
+                _read_zip_csv(archive, "exons.csv"),
+            )
         logger.debug(f"Cache hit: {entry}")
         return result
     except FileNotFoundError:
@@ -124,6 +171,7 @@ def load_annotations(
         ZlibError,
         KeyError,
         UnicodeDecodeError,
+        _OversizedCacheMemberError,
         pd.errors.ParserError,
         pd.errors.EmptyDataError,
     ) as e:
@@ -144,7 +192,10 @@ def save_annotations(
     entry = _entry_file(cache_dir, species, chrom, start, end, build_token)
     try:
         entry.parent.mkdir(parents=True, exist_ok=True)
-        with staged_path(entry) as partial, ZipFile(partial, "w") as archive:
+        with (
+            staged_path(entry) as partial,
+            ZipFile(partial, "w", compression=ZIP_STORED) as archive,
+        ):
             with archive.open("genes.csv", "w") as genes:
                 annotations.genes.to_csv(genes, index=False)
             with archive.open("exons.csv", "w") as exons:
