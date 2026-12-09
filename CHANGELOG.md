@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.4.2] - 2026-12-09
+
+### Security
+
+- Validate PLINK CLI SNP/chromosome/position inputs against flag injection while allowing leading-dash IDs inside `--extract` files.
+- Pin and verify the SHA-256 checksum of the canine liftover chain on both download and cached reads, restrict cached gene ZIP reads to `ZIP_STORED` with strict size bounds, and add `PYLOCUSZOOM_CACHE_DIR` for isolated multi-tenant caches.
+- HTML-escape Plotly labels/titles/hovertemplates (preserving quotes), reject `.`/`..` Ensembl species segments, validate recombination chromosome paths, use literal `regex=False` gene filtering, and harden CI supply-chain checks (OSV-Scanner, SHA-pinned pre-commit hooks, locked `uv`).
+
 ## [5.4.1] - 2026-11-17
 
 ### Fixed
