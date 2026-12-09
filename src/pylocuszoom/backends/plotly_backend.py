@@ -335,7 +335,7 @@ class PlotlyBackend:
         fig.add_annotation(
             x=x,
             y=y,
-            text=html.escape(str(text)),
+            text=html.escape(str(text), quote=False),
             font=dict(size=fontsize, color=color),
             xanchor=xanchor_map.get(ha, "center"),
             yanchor=yanchor_map.get(va, "bottom"),
@@ -484,7 +484,7 @@ class PlotlyBackend:
         The layout title is the figure's, which ``set_suptitle`` writes, so a
         panel title never uses it, whatever the panel's position.
         """
-        escaped = html.escape(title)
+        escaped = html.escape(title, quote=False)
         ax.fig.add_annotation(
             text=f"<b>{escaped}</b>" if fontweight == "bold" else escaped,
             xref=f"{ax.ref('x')} domain",
@@ -506,7 +506,7 @@ class PlotlyBackend:
         fontweight: Literal["bold", "normal"] = "bold",
     ) -> None:
         """Set the figure title, using bold markup when requested."""
-        escaped = html.escape(title)
+        escaped = html.escape(title, quote=False)
         fig.update_layout(
             title=dict(
                 text=f"<b>{escaped}</b>" if fontweight == "bold" else escaped,
@@ -521,7 +521,7 @@ class PlotlyBackend:
         bottom = fig.layout.margin.b + 2 * fontsize
         fig.update_layout(margin=dict(b=bottom))
         fig.add_annotation(
-            text=f"<i>{html.escape(text)}</i>",
+            text=f"<i>{html.escape(text, quote=False)}</i>",
             xref="paper",
             yref="paper",
             x=0.5,
@@ -603,7 +603,7 @@ class PlotlyBackend:
         """Add label text at fractional position in panel."""
         fig, row, col = ax.fig, ax.row, ax.col
         fig.add_annotation(
-            text=f"<b>{html.escape(label)}</b>",
+            text=f"<b>{html.escape(label, quote=False)}</b>",
             xref="x domain",
             yref="y domain",
             x=x_frac,

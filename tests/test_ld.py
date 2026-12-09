@@ -358,15 +358,52 @@ class TestPlinkArgumentValidation:
                 species="canine",
             )
 
-    def test_calculate_pairwise_ld_rejects_unsafe_snp_list_before_plink(self, tmp_path):
+    @pytest.mark.parametrize(
+        "bad_entry", ["", "rs1 rs2", "rs1\nrs2", "rs1\t2", "rs1\x00"]
+    )
+    def test_calculate_pairwise_ld_rejects_unsafe_snp_list_before_plink(
+        self, tmp_path, bad_entry
+    ):
         for ext in (".bed", ".bim", ".fam"):
             (tmp_path / f"data{ext}").touch()
         with patch("pylocuszoom.ld.subprocess.run") as mock_run:
             with pytest.raises(ValidationError, match="snp_list entry"):
                 calculate_pairwise_ld(
                     bfile_path=str(tmp_path / "data"),
-                    snp_list=["rs1", "--out"],
+                    snp_list=["rs1", bad_entry],
                     plink_path="/usr/bin/plink1.9",
                     species="canine",
                 )
         mock_run.assert_not_called()
+
+    def test_calculate_pairwise_ld_accepts_leading_dash_snp_ids_in_extract_file(
+        self, tmp_path
+    ):
+        """Leading-dash variant IDs are written to --extract file, not CLI flags."""
+        import subprocess
+        from pathlib import Path
+
+        for ext in (".bed", ".bim", ".fam"):
+            (tmp_path / f"data{ext}").touch()
+
+        extracted_lines = []
+
+        def fake_run(cmd, **kwargs):
+            extract_file = cmd[cmd.index("--extract") + 1]
+            extracted_lines.extend(Path(extract_file).read_text().splitlines())
+            out_prefix = cmd[cmd.index("--out") + 1]
+            Path(f"{out_prefix}.snplist").write_text("-var1\n--var2\n")
+            Path(f"{out_prefix}.ld").write_text("1.0 0.5\n0.5 1.0\n")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch("pylocuszoom.ld.subprocess.run", side_effect=fake_run):
+            matrix, snps = calculate_pairwise_ld(
+                bfile_path=str(tmp_path / "data"),
+                snp_list=["-var1", "--var2"],
+                plink_path="/usr/bin/plink1.9",
+                species="canine",
+            )
+
+        assert extracted_lines == ["-var1", "--var2"]
+        assert snps == ["-var1", "--var2"]
+        assert matrix.loc["-var1", "--var2"] == 0.5

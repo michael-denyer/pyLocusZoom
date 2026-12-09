@@ -10,13 +10,15 @@ package is 1-based, so each query subtracts one and each hit adds it back.
 """
 
 import gzip
+import hashlib
+import io
 import os
 from collections import Counter
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Optional, Protocol, Tuple, Union, runtime_checkable
+from typing import BinaryIO, List, Optional, Protocol, Tuple, Union, runtime_checkable
 
 import pandas as pd
 
@@ -72,7 +74,9 @@ class InMemoryLifter:
 
 
 @lru_cache(maxsize=4)
-def load_chain(chain_path: Union[str, os.PathLike]) -> CoordinateLifter:
+def load_chain(
+    chain_path: Union[str, os.PathLike], *, sha256: Optional[str] = None
+) -> CoordinateLifter:
     """Load a UCSC chain file as a pyliftover lifter, once per path.
 
     The only way a named chain file becomes a lifter, whether the caller named
@@ -80,23 +84,32 @@ def load_chain(chain_path: Union[str, os.PathLike]) -> CoordinateLifter:
 
     Args:
         chain_path: Chain file, plain or gzipped.
+        sha256: Optional expected SHA-256 hex digest verified on the exact
+            bytes before parsing.
 
     Raises:
         OptionalDependencyMissing: If pyliftover is not installed.
-        ValidationError: If the chain is missing, unreadable or has no mappings.
+        ValidationError: If the chain is missing, fails SHA-256 verification,
+            is unreadable, or has no mappings.
     """
     path = Path(chain_path)
-    return _parse_chain(path, gzipped=path.suffix == ".gz")
+    return _parse_chain(path, gzipped=path.suffix == ".gz", sha256=sha256)
 
 
 def _parse_chain(
-    path: Path, *, gzipped: bool, source: Optional[str] = None
+    path: Path,
+    *,
+    gzipped: bool,
+    source: Optional[str] = None,
+    sha256: Optional[str] = None,
 ) -> CoordinateLifter:
     """Parse one chain file, gzipped or plain whatever its name says.
 
     A download is parsed under a ``.part`` name before it is published, so the
     file's own suffix cannot choose the opener, and errors name ``source``
-    (the URL) in place of a file that is about to be removed.
+    (the URL) in place of a file that is about to be removed. When ``sha256``
+    is provided, the file bytes are hashed and verified before those same bytes
+    are parsed, preventing TOCTOU or stale-cache substitution.
     """
     name = source or path
     try:
@@ -107,12 +120,27 @@ def _parse_chain(
         ) from e
 
     logger.info(f"Loading liftover chain {path}")
-    opener = gzip.open if gzipped else open
     try:
         # pyliftover raises bare Exception for malformed headers and blocks.
         # Translate at this adapter, and close the stream even when parsing fails.
-        with opener(path, "rb") as stream:
-            lifter = LiftOver(stream)
+        with open(path, "rb") as raw_stream:
+            if sha256 is not None:
+                raw_bytes = raw_stream.read()
+                digest = hashlib.sha256(raw_bytes).hexdigest()
+                if digest != sha256.lower():
+                    raise ValidationError(
+                        f"Liftover chain {name} failed SHA-256 verification"
+                    )
+                source_stream: BinaryIO = io.BytesIO(raw_bytes)
+            else:
+                source_stream = raw_stream
+            if gzipped:
+                with gzip.GzipFile(fileobj=source_stream, mode="rb") as stream:
+                    lifter = LiftOver(stream)
+            else:
+                lifter = LiftOver(source_stream)
+    except ValidationError:
+        raise
     except Exception as e:
         raise ValidationError(f"Liftover chain {name} is unreadable: {e}") from e
     if not lifter.chain_file.chains:
@@ -160,7 +188,7 @@ def chain_lifter(source: GenomeBuild, target: GenomeBuild) -> CoordinateLifter:
     try:
         resolved_cache = cache_dir.resolve()
         path = (resolved_cache / filename).resolve()
-    except OSError as e:
+    except (OSError, RuntimeError) as e:
         raise DataDownloadError(
             f"Could not write liftover chain {cache_dir / filename}: {e}"
         ) from e
@@ -176,12 +204,12 @@ def chain_lifter(source: GenomeBuild, target: GenomeBuild) -> CoordinateLifter:
 def _cached_chain(
     url: str, path: Path, sha256: Optional[str] = None
 ) -> CoordinateLifter:
-    """Load the chain cached at ``path``, downloading it if it does not parse."""
+    """Load the chain cached at ``path``, downloading it if invalid or unparseable."""
     try:
-        return load_chain(path)
+        return load_chain(path, sha256=sha256)
     except ValidationError as e:
         if path.exists():
-            logger.warning(f"Liftover chain {path} is unreadable ({e}); refetching")
+            logger.warning(f"Liftover chain {path} is unusable ({e}); refetching")
     return _download_chain(url, path, sha256=sha256)
 
 

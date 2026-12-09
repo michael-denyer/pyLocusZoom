@@ -407,7 +407,14 @@ def load_recombination_map(
             f"Invalid chromosome {chrom!r}: must not contain path separators or '..'"
         )
     map_file = data_path / f"chr{chrom_str}_recomb.tsv"
-    if not map_file.resolve().is_relative_to(data_path.resolve()):
+    try:
+        resolved_data = data_path.resolve()
+        resolved_map = map_file.resolve()
+    except (OSError, RuntimeError) as e:
+        raise DataDownloadError(
+            f"Could not resolve recombination map {map_file}: {e}"
+        ) from e
+    if not resolved_map.is_relative_to(resolved_data):
         raise ValidationError(
             f"Invalid chromosome {chrom!r}: resolved map path escapes data directory"
         )

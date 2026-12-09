@@ -253,3 +253,72 @@ def test_oversized_decompressed_zip_member_with_spoofed_header_is_a_miss(
 
     monkeypatch.setattr(_gene_cache, "_MAX_CACHE_MEMBER_BYTES", 32)
     assert load_annotations(tmp_path, "human", "1", 100, 200) is None
+
+
+@pytest.mark.parametrize(
+    "compression",
+    [
+        __import__("zipfile").ZIP_DEFLATED,
+        __import__("zipfile").ZIP_BZIP2,
+        __import__("zipfile").ZIP_LZMA,
+    ],
+)
+def test_compressed_cache_members_are_rejected_before_opening(
+    tmp_path, monkeypatch, compression
+):
+    """Non-ZIP_STORED members are rejected before ZipFile.open decompresses them."""
+    from zipfile import ZipFile
+
+    from pylocuszoom import _gene_cache
+
+    archive_path = _gene_cache._entry_file(tmp_path, "human", "1", 100, 200, "")
+    archive_path.parent.mkdir()
+    with ZipFile(archive_path, "w", compression=compression) as archive:
+        archive.writestr("genes.csv", "name\ngene\n")
+        archive.writestr("exons.csv", "name\nexon\n")
+
+    opened = []
+    real_open = ZipFile.open
+
+    def spy_open(self, *args, **kwargs):
+        opened.append(args)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(ZipFile, "open", spy_open)
+
+    assert load_annotations(tmp_path, "human", "1", 100, 200) is None
+    assert opened == []
+
+
+def test_stored_member_with_mismatched_sizes_is_rejected_before_opening(
+    tmp_path, monkeypatch
+):
+    """ZIP_STORED entries whose compress_size != file_size are rejected before open."""
+    import struct
+    from zipfile import ZipFile
+
+    entry = GeneAnnotations(
+        pd.DataFrame({"name": ["gene"]}), pd.DataFrame({"name": ["exon"]})
+    )
+    save_annotations(entry, tmp_path, "human", "1", 100, 200)
+    archive_path = next(tmp_path.rglob("*.zip"))
+    data = bytearray(archive_path.read_bytes())
+    # Mutate stored compress_size on both local and central headers so it no longer
+    # matches file_size.
+    local = data.index(b"PK\x03\x04")
+    central = data.index(b"PK\x01\x02")
+    struct.pack_into("<I", data, local + 18, 1)
+    struct.pack_into("<I", data, central + 20, 1)
+    archive_path.write_bytes(data)
+
+    opened = []
+    real_open = ZipFile.open
+
+    def spy_open(self, *args, **kwargs):
+        opened.append(args)
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(ZipFile, "open", spy_open)
+
+    assert load_annotations(tmp_path, "human", "1", 100, 200) is None
+    assert opened == []

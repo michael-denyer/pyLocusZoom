@@ -28,6 +28,9 @@ jobs:
       - name: Set up Python
         run: uv python install 3.11
 
+      - name: Check uv.lock is up to date
+        run: uv lock --check
+
       - name: Run ruff check
         run: uvx ruff@0.15.2 check src tests
 
@@ -97,12 +100,12 @@ jobs:
         run: uv python install "$PYTHON_VERSION"
 
       - name: Install dependencies
-        run: uv sync --frozen --extra dev --extra all
+        run: uv sync --locked --extra dev --extra all
 
       - name: Run tests
         env:
           HYPOTHESIS_PROFILE: ci
-        run: uv run --frozen pytest
+        run: uv run --locked --extra dev --extra all pytest
 
   # The lock resolves pandas 3, but pyproject allows pandas 2 and downstream
   # users still run it. --no-sync keeps uv run from restoring the locked pandas.
@@ -123,7 +126,7 @@ jobs:
 
       - name: Install dependencies with pandas 2.3.3
         run: |
-          uv sync --frozen --extra dev --extra all --python 3.12
+          uv sync --locked --extra dev --extra all --python 3.12
           uv pip install pandas==2.3.3
           uv run --no-sync python -c "import pandas; assert pandas.__version__ == '2.3.3', pandas.__version__"
 
@@ -147,11 +150,11 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --frozen --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Download canine recombination maps
         run: >-
-          uv run --frozen python -c
+          uv run --locked --extra dev python -c
           "from pylocuszoom import download_canine_recombination_maps as d; print(d())"
 
       # The generator fails on any UserWarning, so a skipped overlay fails the job.
@@ -160,11 +163,11 @@ jobs:
           out="$RUNNER_TEMP/example-exports"
           mkdir -p "$out/examples/matplotlib" "$out/examples/plotly" "$out/examples/bokeh"
           cd "$out"
-          uv run --frozen --project "$GITHUB_WORKSPACE" \
+          uv run --locked --extra dev --project "$GITHUB_WORKSPACE" \
             python "$GITHUB_WORKSPACE/examples/generate_example_plots.py"
 
       - name: Execute notebook
-        run: uv run --frozen python scripts/execute_notebook.py examples/getting_started.ipynb
+        run: uv run --locked --extra dev python scripts/execute_notebook.py examples/getting_started.ipynb
 
   build:
     runs-on: ubuntu-24.04

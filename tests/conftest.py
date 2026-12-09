@@ -45,6 +45,12 @@ def write_canine_map_set(path, content: str, *, complete: bool = True) -> None:
         (path / f"chr{chrom}_recomb.tsv").write_text(content)
 
 
+@pytest.fixture(autouse=True)
+def clear_cache_dir_override(monkeypatch):
+    """Clear host PYLOCUSZOOM_CACHE_DIR so tests control cache resolution explicitly."""
+    monkeypatch.delenv("PYLOCUSZOOM_CACHE_DIR", raising=False)
+
+
 @pytest.fixture
 def cache_home(tmp_path, monkeypatch):
     """Point the platform cache at this test's directory and return its root.
@@ -52,7 +58,6 @@ def cache_home(tmp_path, monkeypatch):
     Maps land in ``recombination_maps`` and chains in ``liftover`` under the
     returned directory, as they would under the user's cache.
     """
-    monkeypatch.delenv("PYLOCUSZOOM_CACHE_DIR", raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     return tmp_path / "cache" / "pylocuszoom"
 

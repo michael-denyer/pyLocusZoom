@@ -4,6 +4,7 @@ import pytest
 
 from pylocuszoom.genome_build import (
     GENOME_BUILDS,
+    GenomeBuild,
     assembly_token,
     resolve_build,
     ucsc_chrom,
@@ -84,3 +85,20 @@ def test_every_builtin_chain_has_a_pinned_sha256():
 )
 def test_ucsc_chrom_applies_the_build_renames(chrom, build, expected):
     assert ucsc_chrom(chrom, resolve_build(build)) == expected
+
+
+def test_genome_build_seventh_positional_arg_is_ucsc_chrom_renames():
+    """Preserving field order keeps 7-arg positional GenomeBuild calls working."""
+    build = GenomeBuild(
+        "custom",
+        "canine",
+        "Custom1.0",
+        ("c1",),
+        "custom1",
+        (),
+        (("39", "X"),),
+    )
+
+    assert build.ucsc_chrom_renames == (("39", "X"),)
+    assert build.liftover_chain_sha256 == ()
+    assert ucsc_chrom(39, build) == "chrX"

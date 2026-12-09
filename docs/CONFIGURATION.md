@@ -15,8 +15,9 @@ the [User Guide](USER_GUIDE.md#plotter-reference):
 This page covers what is configured outside a plot call: the on-disk caches for
 reference data, and the environment variables that move them.
 
-There is no `.env` file and no runtime configuration file. The library does
-not read any `PYLOCUSZOOM_*` environment variables.
+There is no `.env` file and no runtime configuration file. The only
+library-specific environment variable is `PYLOCUSZOOM_CACHE_DIR`, which
+overrides the on-disk cache base directory.
 
 ## Cache Location
 
@@ -25,9 +26,10 @@ cached under one base directory:
 
 | Platform | Cache base directory |
 | -------- | -------------------- |
+| Any (`PYLOCUSZOOM_CACHE_DIR` set) | `$PYLOCUSZOOM_CACHE_DIR` (with `~` expanded), taking precedence over all platform defaults including Databricks `/dbfs` |
 | Linux, macOS | `$XDG_CACHE_HOME/pylocuszoom`, or `~/.cache/pylocuszoom` when `XDG_CACHE_HOME` is unset |
 | Windows | `%LOCALAPPDATA%\pylocuszoom`, or `~\AppData\Local\pylocuszoom` when `LOCALAPPDATA` is unset |
-| Databricks (any machine where `/dbfs` exists) | `/dbfs/FileStore/reference_data`, whatever `XDG_CACHE_HOME` says |
+| Databricks (any machine where `/dbfs` exists) | `/dbfs/FileStore/reference_data`, whatever `XDG_CACHE_HOME` says (unless `PYLOCUSZOOM_CACHE_DIR` is set) |
 
 Each kind of data has its own subfolder of the base:
 
@@ -55,8 +57,9 @@ These are the only environment variables the library reads:
 
 | Variable | Platform | Effect |
 | -------- | -------- | ------ |
-| `XDG_CACHE_HOME` | Linux, macOS | Moves the cache base to `$XDG_CACHE_HOME/pylocuszoom`. Ignored on Windows and on Databricks. |
-| `LOCALAPPDATA` | Windows | Moves the cache base to `%LOCALAPPDATA%\pylocuszoom`. |
+| `PYLOCUSZOOM_CACHE_DIR` | All | Moves the cache base directly to this path (expanding `~`). Takes precedence over `XDG_CACHE_HOME`, `LOCALAPPDATA`, and the shared Databricks `/dbfs/FileStore/reference_data` cache; recommended on multi-tenant Databricks clusters for per-user or per-job cache isolation. Empty values are treated as unset. |
+| `XDG_CACHE_HOME` | Linux, macOS | Moves the cache base to `$XDG_CACHE_HOME/pylocuszoom`. Ignored on Windows, on Databricks, and when `PYLOCUSZOOM_CACHE_DIR` is set. |
+| `LOCALAPPDATA` | Windows | Moves the cache base to `%LOCALAPPDATA%\pylocuszoom`. Ignored when `PYLOCUSZOOM_CACHE_DIR` is set. |
 
 ## Your Own Recombination Maps
 
@@ -84,13 +87,16 @@ at runtime — it is a library, not a service. There are no
 
 If you need per-environment behaviour, do it at the caller level, e.g.:
 
+- Set `PYLOCUSZOOM_CACHE_DIR` to isolate cached reference data in a private
+  directory on any platform (especially on multi-tenant Databricks clusters
+  where `/dbfs/FileStore/reference_data` is shared).
 - Set `XDG_CACHE_HOME` / `LOCALAPPDATA` per machine to control where
-  reference data is cached.
+  reference data is cached when `PYLOCUSZOOM_CACHE_DIR` is unset.
 - Pre-download canine maps with `download_canine_recombination_maps(output_dir=...)`,
   then pass that directory as `recomb_data_dir` to the plotter. Caller maps must
   already use the requested genome build.
-- On Databricks, the `/dbfs/FileStore/reference_data` base is selected
-  automatically.
+- On Databricks, `/dbfs/FileStore/reference_data` is selected automatically
+  unless `PYLOCUSZOOM_CACHE_DIR` is set.
 
 The settings in `pyproject.toml` (pytest, ruff, coverage) affect only
 contributors; [DEVELOPMENT.md](DEVELOPMENT.md) covers them.

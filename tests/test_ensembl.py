@@ -883,3 +883,26 @@ def test_ensembl_url_encodes_species_and_chrom():
         _served_assembly("dog/../evil?x=1")
 
     assert mock_get.call_args.args[0].endswith("/info/assembly/dog%2F..%2Fevil%3Fx%3D1")
+
+
+@pytest.mark.parametrize("bad_species", ["", ".", ".."])
+def test_ensembl_rejects_empty_and_dot_species_segments(bad_species):
+    """Empty and dot-only species segments are rejected before building URLs."""
+    from pylocuszoom.ensembl import _served_assembly, fetch_overlap_frames
+    from pylocuszoom.exceptions import ValidationError
+    from pylocuszoom.species import Species
+
+    with patch("pylocuszoom._http.requests.get") as mock_get:
+        with pytest.raises(ValidationError):
+            _served_assembly(bad_species)
+        with pytest.raises(ValidationError):
+            fetch_overlap_frames(bad_species, chrom="1", start=1, end=100)
+        with pytest.raises(ValidationError):
+            fetch_overlap_frames(
+                Species(key="bad", ensembl_name=bad_species),
+                chrom="1",
+                start=1,
+                end=100,
+            )
+
+    mock_get.assert_not_called()

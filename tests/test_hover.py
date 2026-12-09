@@ -209,17 +209,20 @@ class TestPlotlyTemplateGeneration:
         )
 
     def test_plotly_template_escapes_html_in_column_labels(self):
-        """HTML metacharacters in hover display names are escaped."""
+        """HTML metacharacters are escaped while quotes stay literal for Plotly SVG."""
         hover = HoverData(
-            pd.DataFrame({"<img src=x>": ["rs1"], "A & B": [0.5]}),
+            pd.DataFrame({'<img src="x">': ["rs1"], "A 'quoted' & B": [0.5]}),
             (HoverRole.ID, HoverRole.PLAIN),
         )
 
-        assert plotly_hovertemplate(hover) == (
-            "<b>&lt;img src=x&gt;: %{customdata[0]}</b><br>"
-            "A &amp; B: %{customdata[1]}<br>"
+        template = plotly_hovertemplate(hover)
+        assert template == (
+            '<b>&lt;img src="x"&gt;: %{customdata[0]}</b><br>'
+            "A 'quoted' &amp; B: %{customdata[1]}<br>"
             "<extra></extra>"
         )
+        assert "&quot;" not in template
+        assert "&#x27;" not in template
 
 
 class TestBokehTooltipsGeneration:

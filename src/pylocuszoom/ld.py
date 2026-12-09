@@ -44,19 +44,25 @@ _INVALID_PLINK_TOKEN_RE = re.compile(r"[\s\x00-\x1f\x7f]")
 _VALID_PLINK_CHROM_RE = re.compile(r"^[A-Za-z0-9_.]+$")
 
 
-def _validate_plink_snp_id(snp: str, *, name: str = "lead_snp") -> str:
-    """Reject empty, leading-dash, whitespace, or control-character SNP IDs.
+def _validate_plink_snp_id(
+    snp: str, *, name: str = "lead_snp", allow_leading_dash: bool = False
+) -> str:
+    """Validate a SNP identifier for PLINK CLI arguments or ``--extract`` files.
 
-    Prevents PLINK CLI option injection while accepting standard rsIDs and
-    ``chr:pos:ref:alt`` or hyphen-containing variant IDs.
+    Always rejects empty strings, whitespace, and control characters (which
+    would split tokens or inject lines in an ``--extract`` file). When
+    ``allow_leading_dash`` is False (for IDs passed directly on the PLINK CLI),
+    also rejects leading ``'-'`` to prevent CLI option injection while
+    accepting standard rsIDs and ``chr:pos:ref:alt`` or hyphen-containing IDs.
     """
     if not isinstance(snp, str) or not snp:
         raise ValidationError(f"{name} must be a non-empty string, got {snp!r}")
-    if snp.startswith("-") or _INVALID_PLINK_TOKEN_RE.search(snp):
+    if _INVALID_PLINK_TOKEN_RE.search(snp):
         raise ValidationError(
-            f"Invalid {name} {snp!r}: must not start with '-' or contain "
-            "whitespace or control characters"
+            f"Invalid {name} {snp!r}: must not contain whitespace or control characters"
         )
+    if not allow_leading_dash and snp.startswith("-"):
+        raise ValidationError(f"Invalid {name} {snp!r}: must not start with '-'")
     return snp
 
 
@@ -638,7 +644,7 @@ def calculate_pairwise_ld(
         raise ValidationError("snp_list must contain at least one SNP")
     if snp_list is not None:
         for snp in snp_list:
-            _validate_plink_snp_id(snp, name="snp_list entry")
+            _validate_plink_snp_id(snp, name="snp_list entry", allow_leading_dash=True)
     if chrom is not None:
         _validate_plink_chrom(chrom)
     if start is not None:

@@ -13,7 +13,7 @@ CSV pairs are misses because they cannot prove both frames belong together.
 import hashlib
 import io
 from pathlib import Path
-from zipfile import BadZipFile, ZipFile
+from zipfile import ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
 
 import pandas as pd
@@ -111,9 +111,24 @@ def _entry_file(
 def _read_zip_csv(
     archive: ZipFile, member_name: str, *, max_bytes: int | None = None
 ) -> pd.DataFrame:
-    """Read a CSV member from ``archive``, rejecting entries exceeding ``max_bytes``."""
+    """Read an uncompressed CSV member from ``archive``, enforcing ``max_bytes``.
+
+    Only ``ZIP_STORED`` members (what ``save_annotations`` writes) with
+    matching stored and declared sizes are accepted before opening the member,
+    preventing pre-limit decompression (e.g. BZIP2/LZMA zip bombs).
+    """
     limit = _MAX_CACHE_MEMBER_BYTES if max_bytes is None else max_bytes
     info = archive.getinfo(member_name)
+    if info.compress_type != ZIP_STORED:
+        raise BadZipFile(
+            f"Cache member {member_name!r} uses unsupported compression "
+            f"{info.compress_type}; expected ZIP_STORED"
+        )
+    if info.compress_size != info.file_size:
+        raise BadZipFile(
+            f"Cache member {member_name!r} stored size {info.compress_size} does not "
+            f"match declared size {info.file_size}"
+        )
     if info.file_size > limit:
         raise _OversizedCacheMemberError(
             f"Cache member {member_name!r} declared size {info.file_size} exceeds "
@@ -123,8 +138,7 @@ def _read_zip_csv(
         raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise _OversizedCacheMemberError(
-            f"Cache member {member_name!r} decompressed size exceeds "
-            f"limit of {limit} bytes"
+            f"Cache member {member_name!r} read size exceeds limit of {limit} bytes"
         )
     return pd.read_csv(io.BytesIO(raw))
 
@@ -178,7 +192,10 @@ def save_annotations(
     entry = _entry_file(cache_dir, species, chrom, start, end, build_token)
     try:
         entry.parent.mkdir(parents=True, exist_ok=True)
-        with staged_path(entry) as partial, ZipFile(partial, "w") as archive:
+        with (
+            staged_path(entry) as partial,
+            ZipFile(partial, "w", compression=ZIP_STORED) as archive,
+        ):
             with archive.open("genes.csv", "w") as genes:
                 annotations.genes.to_csv(genes, index=False)
             with archive.open("exons.csv", "w") as exons:

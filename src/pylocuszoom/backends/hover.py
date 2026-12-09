@@ -62,7 +62,7 @@ def plotly_hovertemplate(hover: HoverData) -> str:
     """
     parts = []
     for i, (col, role) in enumerate(zip(hover.frame.columns, hover.roles)):
-        safe_col = html.escape(str(col))
+        safe_col = html.escape(str(col), quote=False)
         line = f"{safe_col}: %{{customdata[{i}]{_PLOTLY_FORMATS.get(role, '')}}}"
         parts.append(f"<b>{line}</b>" if role is HoverRole.ID else line)
     parts.append("<extra></extra>")

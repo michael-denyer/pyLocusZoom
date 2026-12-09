@@ -32,5 +32,8 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    # Keep ruff-pre-commit in lockstep with CI's pinned ruff version in ci.yml.
+    ignore:
+      - dependency-name: "*astral-sh/ruff-pre-commit"
     cooldown:
       default-days: 7
