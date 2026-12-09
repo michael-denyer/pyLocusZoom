@@ -109,6 +109,15 @@ class TestLoadRecombinationMap:
             for record in warning_records
         )
 
+    @pytest.mark.parametrize(
+        "bad_chrom",
+        ["../etc/passwd", "1/2", "1\\2", "1..2", "", "chr", "1\x00"],
+    )
+    def test_rejects_path_traversal_chromosome(self, tmp_path, bad_chrom):
+        """Chromosome identifiers containing path separators or '..' are rejected."""
+        with pytest.raises(ValidationError, match="Invalid chromosome"):
+            load_recombination_map(chrom=bad_chrom, data_dir=str(tmp_path))
+
 
 class TestGetRecombinationRateForRegion:
     """Tests for get_recombination_rate_for_region function."""

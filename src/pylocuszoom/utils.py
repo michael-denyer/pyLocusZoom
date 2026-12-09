@@ -30,10 +30,16 @@ def _platform_cache_base() -> Path:
     (``recombination_maps`` / ``ensembl``).
 
     Resolution order:
+    - Explicit override: ``$PYLOCUSZOOM_CACHE_DIR`` (recommended on multi-tenant
+      Databricks clusters to isolate cache storage from shared DBFS paths)
     - Windows: %LOCALAPPDATA%/pylocuszoom (or ~/AppData/Local/pylocuszoom if unset)
     - Databricks (``/dbfs`` present): /dbfs/FileStore/reference_data
     - macOS/Linux: $XDG_CACHE_HOME/pylocuszoom (or ~/.cache/pylocuszoom)
     """
+    override = os.environ.get("PYLOCUSZOOM_CACHE_DIR")
+    if override:
+        return Path(override).expanduser()
+
     if sys.platform == "win32":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     elif os.path.exists("/dbfs"):

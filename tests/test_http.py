@@ -39,6 +39,17 @@ class TestStagedDownload:
         assert dest.read_bytes() == b"abcdefgh"
         assert [p.name for p in tmp_path.iterdir()] == ["file.gz"]
 
+    @pytest.mark.parametrize("header_value", ["not-a-number", "", "-10", None])
+    def test_malformed_content_length_still_downloads(self, tmp_path, header_value):
+        dest = tmp_path / "file.gz"
+        response = self._streaming_response([b"abcd"])
+        response.headers = {"content-length": header_value}
+
+        with patch("pylocuszoom._http.requests.get", return_value=response):
+            _download("https://example.invalid/f", dest)
+
+        assert dest.read_bytes() == b"abcd"
+
     def test_checksum_required_before_publication(self, tmp_path):
         dest = tmp_path / "maps.gz"
         digest = hashlib.sha256(b"reviewed").hexdigest()

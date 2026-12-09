@@ -19,6 +19,7 @@ Use species-specific recombination maps instead (see recombination.py).
 import functools
 import re
 import warnings
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -68,7 +69,7 @@ def _served_assembly(ensembl_species: str) -> tuple[str, str]:
         EnsemblAPIError: If the lookup fails.
     """
     info = request_json(
-        f"{ENSEMBL_REST_URL}/info/assembly/{ensembl_species}",
+        f"{ENSEMBL_REST_URL}/info/assembly/{quote(ensembl_species, safe='')}",
         {},
         error_cls=EnsemblAPIError,
         service="Ensembl",
@@ -251,7 +252,10 @@ def fetch_overlap_frames(
     ensembl_species = get_ensembl_species_name(species)
     chrom_str = normalize_chrom(chrom)
     region = f"{chrom_str}:{start}-{end}"
-    url = f"{ENSEMBL_REST_URL}/overlap/region/{ensembl_species}/{region}"
+    url = (
+        f"{ENSEMBL_REST_URL}/overlap/region/"
+        f"{quote(ensembl_species, safe='')}/{quote(chrom_str, safe='')}:{start}-{end}"
+    )
 
     logger.debug(f"Fetching genes and exons from Ensembl: {url}")
 

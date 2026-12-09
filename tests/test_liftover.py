@@ -333,6 +333,59 @@ class TestChainLifter:
         with pytest.raises(OptionalDependencyMissing, match="pip install pyliftover"):
             load_chain(path)
 
+    def test_builtin_chain_passes_pinned_sha256_to_stream_file(
+        self, cache_home, monkeypatch
+    ):
+        received: list[str | None] = []
+
+        def fake_stream(url, dest, desc=None, sha256=None):
+            received.append(sha256)
+            dest.write_bytes(SPLIT_CHAIN_GZ)
+
+        monkeypatch.setattr("pylocuszoom._liftover.stream_file", fake_stream)
+        chain_lifter(self.CANFAM3, self.CANFAM4)
+
+        assert received == [self.CANFAM3.chain_sha256(self.CANFAM4)]
+        assert received[0] == (
+            "c79c9e7c2a3d546f7a9d7efe27cc8815da611d79adb0da4e4ff1556810f28f48"
+        )
+
+    def test_mismatched_chain_sha256_is_rejected_and_not_cached(
+        self, cache_home, monkeypatch
+    ):
+        from unittest.mock import MagicMock
+
+        response = MagicMock()
+        response.headers = {"content-length": str(len(SPLIT_CHAIN_GZ))}
+        response.iter_content.return_value = iter([SPLIT_CHAIN_GZ])
+        monkeypatch.setattr("pylocuszoom._http.requests.get", lambda *a, **k: response)
+
+        with pytest.raises(DataDownloadError, match="SHA-256 mismatch"):
+            chain_lifter(self.CANFAM3, self.CANFAM4)
+
+        assert not (cache_home / "liftover" / "canFam3ToCanFam4.over.chain.gz").exists()
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://example.org/chains/..",
+            "https://example.org/chains/.",
+            "https://example.org/chains/",
+            "https://example.org/chains/..\\evil.chain.gz",
+        ],
+    )
+    def test_chain_url_with_unsafe_filename_is_rejected(self, cache_home, bad_url):
+        source = GenomeBuild(
+            key="bad",
+            species="x",
+            assembly_name="Bad",
+            liftover_chains=(("tgt", bad_url),),
+        )
+        target = GenomeBuild(key="tgt", species="x", assembly_name="Tgt")
+
+        with pytest.raises(ValidationError, match="Invalid liftover chain filename"):
+            chain_lifter(source, target)
+
 
 class TestLiftoverConfig:
     def test_rejects_lifter_and_chain_together(self):

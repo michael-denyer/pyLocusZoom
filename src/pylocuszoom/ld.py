@@ -40,6 +40,51 @@ _METRIC_FLAGS: dict[str, tuple[str, ...]] = {
 }
 
 
+_INVALID_PLINK_TOKEN_RE = re.compile(r"[\s\x00-\x1f\x7f]")
+_VALID_PLINK_CHROM_RE = re.compile(r"^[A-Za-z0-9_.]+$")
+
+
+def _validate_plink_snp_id(snp: str, *, name: str = "lead_snp") -> str:
+    """Reject empty, leading-dash, whitespace, or control-character SNP IDs.
+
+    Prevents PLINK CLI option injection while accepting standard rsIDs and
+    ``chr:pos:ref:alt`` or hyphen-containing variant IDs.
+    """
+    if not isinstance(snp, str) or not snp:
+        raise ValidationError(f"{name} must be a non-empty string, got {snp!r}")
+    if snp.startswith("-") or _INVALID_PLINK_TOKEN_RE.search(snp):
+        raise ValidationError(
+            f"Invalid {name} {snp!r}: must not start with '-' or contain "
+            "whitespace or control characters"
+        )
+    return snp
+
+
+def _validate_plink_chrom(chrom: int | str) -> str:
+    """Validate a chromosome identifier before passing it to PLINK ``--chr``."""
+    if isinstance(chrom, bool):
+        raise ValidationError(f"Invalid chrom {chrom!r}: expected int or str")
+    chrom_str = str(chrom)
+    if not _VALID_PLINK_CHROM_RE.fullmatch(chrom_str):
+        raise ValidationError(
+            f"Invalid chrom {chrom!r}: expected an alphanumeric chromosome identifier"
+        )
+    return chrom_str
+
+
+def _validate_plink_bp(value: int, *, name: str) -> str:
+    """Validate a non-negative integer base-pair position for PLINK."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, np.integer))
+        or int(value) < 0
+    ):
+        raise ValidationError(
+            f"Invalid {name} {value!r}: expected a non-negative integer"
+        )
+    return str(int(value))
+
+
 def _metric_flags(metric: str) -> tuple[str, ...]:
     """Return the PLINK flags for an LD metric, rejecting any other spelling."""
     try:
@@ -123,11 +168,11 @@ def build_pairwise_ld_command(
 
     # Region-based extraction
     if chrom is not None:
-        cmd.extend(["--chr", str(chrom)])
+        cmd.extend(["--chr", _validate_plink_chrom(chrom)])
     if start is not None:
-        cmd.extend(["--from-bp", str(start)])
+        cmd.extend(["--from-bp", _validate_plink_bp(start, name="start")])
     if end is not None:
-        cmd.extend(["--to-bp", str(end)])
+        cmd.extend(["--to-bp", _validate_plink_bp(end, name="end")])
 
     return cmd
 
@@ -298,7 +343,7 @@ def build_ld_command(
 
     # LD calculation flags
     cmd.append("--r2")
-    cmd.extend(["--ld-snp", lead_snp])
+    cmd.extend(["--ld-snp", _validate_plink_snp_id(lead_snp)])
     cmd.extend(["--ld-window-kb", str(window_kb)])
     cmd.extend(["--ld-window", "99999"])  # Remove default 10 SNP limit
     cmd.extend(["--ld-window-r2", str(ld_window_r2)])
@@ -506,6 +551,7 @@ def calculate_ld(
         >>> # Merge with GWAS results for plotting
         >>> gwas_with_ld = gwas_df.merge(ld_df, left_on="rs", right_on="SNP")
     """
+    _validate_plink_snp_id(lead_snp)
     plink_path = _resolve_plink(plink_path)
     bfile_path = str(validate_plink_files(bfile_path))
 
@@ -590,6 +636,15 @@ def calculate_pairwise_ld(
     _metric_flags(metric)
     if snp_list == []:
         raise ValidationError("snp_list must contain at least one SNP")
+    if snp_list is not None:
+        for snp in snp_list:
+            _validate_plink_snp_id(snp, name="snp_list entry")
+    if chrom is not None:
+        _validate_plink_chrom(chrom)
+    if start is not None:
+        _validate_plink_bp(start, name="start")
+    if end is not None:
+        _validate_plink_bp(end, name="end")
     plink_path = _resolve_plink(plink_path)
     bfile_path = str(validate_plink_files(bfile_path))
 

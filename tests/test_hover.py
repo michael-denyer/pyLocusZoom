@@ -208,6 +208,19 @@ class TestPlotlyTemplateGeneration:
             "<extra></extra>"
         )
 
+    def test_plotly_template_escapes_html_in_column_labels(self):
+        """HTML metacharacters in hover display names are escaped."""
+        hover = HoverData(
+            pd.DataFrame({"<img src=x>": ["rs1"], "A & B": [0.5]}),
+            (HoverRole.ID, HoverRole.PLAIN),
+        )
+
+        assert plotly_hovertemplate(hover) == (
+            "<b>&lt;img src=x&gt;: %{customdata[0]}</b><br>"
+            "A &amp; B: %{customdata[1]}<br>"
+            "<extra></extra>"
+        )
+
 
 class TestBokehTooltipsGeneration:
     """Tests for Bokeh tooltips list generation."""

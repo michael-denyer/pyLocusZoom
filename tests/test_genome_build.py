@@ -63,6 +63,15 @@ def test_chain_url_is_none_between_unchained_builds():
     assert canfam4.chain_url(canfam3) is None
 
 
+def test_every_builtin_chain_has_a_pinned_sha256():
+    for build in GENOME_BUILDS.values():
+        for target_key, _ in build.liftover_chains:
+            digest = build.chain_sha256(GENOME_BUILDS[target_key])
+            assert digest is not None
+            assert len(digest) == 64
+            assert all(ch in "0123456789abcdef" for ch in digest)
+
+
 @pytest.mark.parametrize(
     "chrom,build,expected",
     [

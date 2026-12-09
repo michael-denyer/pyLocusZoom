@@ -147,28 +147,53 @@ def chain_lifter(source: GenomeBuild, target: GenomeBuild) -> CoordinateLifter:
             f"No liftover chain is registered from {source.assembly_name} "
             f"to {target.assembly_name}"
         )
-    path = _platform_cache_base() / "liftover" / url.rsplit("/", 1)[-1]
-    return _cached_chain(url, path)
+    filename = url.rsplit("/", 1)[-1]
+    if (
+        not filename
+        or filename in (".", "..")
+        or "/" in filename
+        or "\\" in filename
+        or "\x00" in filename
+    ):
+        raise ValidationError(f"Invalid liftover chain filename derived from {url!r}")
+    cache_dir = _platform_cache_base() / "liftover"
+    try:
+        resolved_cache = cache_dir.resolve()
+        path = (resolved_cache / filename).resolve()
+    except OSError as e:
+        raise DataDownloadError(
+            f"Could not write liftover chain {cache_dir / filename}: {e}"
+        ) from e
+    if path == resolved_cache or not path.is_relative_to(resolved_cache):
+        raise ValidationError(
+            f"Invalid liftover chain filename derived from {url!r}: "
+            "resolved path escapes liftover cache directory"
+        )
+    return _cached_chain(url, path, source.chain_sha256(target))
 
 
 @lru_cache(maxsize=4)
-def _cached_chain(url: str, path: Path) -> CoordinateLifter:
+def _cached_chain(
+    url: str, path: Path, sha256: Optional[str] = None
+) -> CoordinateLifter:
     """Load the chain cached at ``path``, downloading it if it does not parse."""
     try:
         return load_chain(path)
     except ValidationError as e:
         if path.exists():
             logger.warning(f"Liftover chain {path} is unreadable ({e}); refetching")
-    return _download_chain(url, path)
+    return _download_chain(url, path, sha256=sha256)
 
 
-def _download_chain(url: str, path: Path) -> CoordinateLifter:
+def _download_chain(
+    url: str, path: Path, *, sha256: Optional[str] = None
+) -> CoordinateLifter:
     """Download one chain and publish it to the cache only if it parses."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         logger.info(f"Downloading liftover chain {url}")
         with staged_path(path) as partial:
-            stream_file(url, partial, desc="Liftover chain")
+            stream_file(url, partial, desc="Liftover chain", sha256=sha256)
             lifter = _parse_chain(partial, gzipped=path.suffix == ".gz", source=url)
     except OSError as e:
         raise DataDownloadError(f"Could not write liftover chain {path}: {e}") from e

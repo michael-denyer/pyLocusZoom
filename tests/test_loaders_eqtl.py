@@ -89,6 +89,15 @@ ENSG00001_ENST00001\tENSG00001\t1_1001000_C_T\t1\t1001000\tC\tT\t200\t1000\t0.2\
         assert len(df) == 2  # Not 1; "contains" also matches TP53
         assert set(df["gene"]) == {"TP5", "TP53"}
 
+    def test_load_eqtl_catalogue_gene_filter_is_literal_not_regex(
+        self, eqtl_catalogue_substring_file
+    ):
+        """Regex metacharacters in gene filters are matched literally (regex=False)."""
+        assert load_eqtl_catalogue(eqtl_catalogue_substring_file, gene="TP.*").empty
+        assert load_eqtl_catalogue(
+            eqtl_catalogue_substring_file, gene="TP5(unclosed"
+        ).empty
+
 
 class TestMatrixEQTLLoader:
     """Tests for MatrixEQTL file loader."""

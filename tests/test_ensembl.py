@@ -858,3 +858,28 @@ class TestAssemblyMismatch:
 
         assert mock_get.call_count == 1, "second call must be served from cache"
         assert cached.genes["assembly"].tolist() == ["ROS_Cfam_1.0"]
+
+
+def test_ensembl_url_encodes_species_and_chrom():
+    """Path segments in Ensembl REST URLs are percent-encoded."""
+    from pylocuszoom.ensembl import _served_assembly, fetch_overlap_frames
+
+    with patch(
+        "pylocuszoom._http.requests.get", return_value=ok_response([])
+    ) as mock_get:
+        fetch_overlap_frames(
+            "dog/../evil?x=1", chrom="1/../../secret", start=1, end=100
+        )
+
+    requested_url = mock_get.call_args.args[0]
+    assert requested_url.endswith(
+        "/overlap/region/dog%2F..%2Fevil%3Fx%3D1/1%2F..%2F..%2Fsecret:1-100"
+    )
+
+    with patch(
+        "pylocuszoom._http.requests.get",
+        return_value=ok_response(ROS_CFAM_ASSEMBLY_INFO),
+    ) as mock_get:
+        _served_assembly("dog/../evil?x=1")
+
+    assert mock_get.call_args.args[0].endswith("/info/assembly/dog%2F..%2Fevil%3Fx%3D1")

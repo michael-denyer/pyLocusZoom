@@ -216,3 +216,40 @@ def test_an_unwritable_cache_base_still_serves_genes(tmp_path, monkeypatch, use_
     annotations = get_genes_for_build(source, 1, 1, 100, use_cache=use_cache)
 
     assert annotations.genes.empty
+
+
+def test_oversized_declared_zip_member_is_a_miss(tmp_path, monkeypatch):
+    from pylocuszoom import _gene_cache
+
+    entry = GeneAnnotations(
+        pd.DataFrame({"name": ["gene"]}), pd.DataFrame({"name": ["exon"]})
+    )
+    save_annotations(entry, tmp_path, "human", "1", 100, 200)
+    monkeypatch.setattr(_gene_cache, "_MAX_CACHE_MEMBER_BYTES", 4)
+
+    assert load_annotations(tmp_path, "human", "1", 100, 200) is None
+
+
+def test_oversized_decompressed_zip_member_with_spoofed_header_is_a_miss(
+    tmp_path, monkeypatch
+):
+    import struct
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from pylocuszoom import _gene_cache
+
+    archive_path = _gene_cache._entry_file(tmp_path, "human", "1", 100, 200, "")
+    archive_path.parent.mkdir()
+    with ZipFile(archive_path, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("genes.csv", "name\n" + "A" * 200 + "\n")
+        archive.writestr("exons.csv", "name\nexon\n")
+    data = bytearray(archive_path.read_bytes())
+    # Spoof the declared uncompressed file_size header to 1 byte on both headers.
+    local = data.index(b"PK\x03\x04")
+    central = data.index(b"PK\x01\x02")
+    struct.pack_into("<I", data, local + 22, 1)
+    struct.pack_into("<I", data, central + 24, 1)
+    archive_path.write_bytes(data)
+
+    monkeypatch.setattr(_gene_cache, "_MAX_CACHE_MEMBER_BYTES", 32)
+    assert load_annotations(tmp_path, "human", "1", 100, 200) is None

@@ -354,12 +354,40 @@ class TestPlatformCacheBase:
         """An empty XDG_CACHE_HOME must not resolve to a relative path."""
         from pylocuszoom.utils import _platform_cache_base
 
+        monkeypatch.delenv("PYLOCUSZOOM_CACHE_DIR", raising=False)
         monkeypatch.setattr("sys.platform", "linux")
         monkeypatch.setattr("os.path.exists", lambda _: False)
         monkeypatch.setenv("XDG_CACHE_HOME", "")
         monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
 
         assert _platform_cache_base() == tmp_path / ".cache" / "pylocuszoom"
+
+    def test_env_override_beats_databricks_and_platform_defaults(
+        self, tmp_path, monkeypatch
+    ):
+        """PYLOCUSZOOM_CACHE_DIR overrides Databricks /dbfs and platform defaults."""
+        from pylocuszoom.utils import _platform_cache_base
+
+        custom = tmp_path / "private_cache"
+        monkeypatch.setenv("PYLOCUSZOOM_CACHE_DIR", str(custom))
+        monkeypatch.setattr("sys.platform", "linux")
+        monkeypatch.setattr("os.path.exists", lambda p: p == "/dbfs")
+        monkeypatch.setenv("XDG_CACHE_HOME", "/xdg")
+
+        assert _platform_cache_base() == custom
+
+    def test_empty_env_override_falls_back_to_platform_default(
+        self, tmp_path, monkeypatch
+    ):
+        """An empty PYLOCUSZOOM_CACHE_DIR is treated as unset."""
+        from pylocuszoom.utils import _platform_cache_base
+
+        monkeypatch.setenv("PYLOCUSZOOM_CACHE_DIR", "")
+        monkeypatch.setattr("sys.platform", "linux")
+        monkeypatch.setattr("os.path.exists", lambda _: False)
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+
+        assert _platform_cache_base() == tmp_path / "pylocuszoom"
 
 
 _chrom_names = st.sampled_from(["1", "2", "10", "X", "MT", "A1"])

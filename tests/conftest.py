@@ -52,6 +52,7 @@ def cache_home(tmp_path, monkeypatch):
     Maps land in ``recombination_maps`` and chains in ``liftover`` under the
     returned directory, as they would under the user's cache.
     """
+    monkeypatch.delenv("PYLOCUSZOOM_CACHE_DIR", raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     return tmp_path / "cache" / "pylocuszoom"
 
@@ -69,7 +70,7 @@ def serve_chain(monkeypatch):
     def serve(*bodies):
         remaining, urls = list(bodies), []
 
-        def download(url, dest, desc=None):
+        def download(url, dest, desc=None, sha256=None):
             urls.append(url)
             body = remaining.pop(0)
             if isinstance(body, BaseException):
