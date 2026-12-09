@@ -25,3 +25,12 @@ updates:
         patterns: ["*"]
     cooldown:
       default-days: 7
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    cooldown:
+      default-days: 7

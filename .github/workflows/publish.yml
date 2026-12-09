@@ -14,7 +14,7 @@ concurrency:
 jobs:
   release-gate:
     name: Verify release tag and CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -39,8 +39,10 @@ jobs:
 
   build:
     needs: release-gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      dist-sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -53,6 +55,16 @@ jobs:
 
       - name: Build package
         run: uv build
+
+      - name: Record artifact digest
+        id: digest
+        run: |
+          set -euo pipefail
+          sha256=$(
+            (cd dist && LC_ALL=C sha256sum -- * | sort) | sha256sum | awk '{print $1}'
+          )
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-dist
@@ -61,7 +73,8 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     environment: pypi
     permissions:
       id-token: write # PyPI trusted publishing and attestation signing
@@ -72,6 +85,17 @@ jobs:
         with:
           name: python-dist
           path: dist/
+
+      - name: Verify artifact digest
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.dist-sha256 }}
+        run: |
+          set -euo pipefail
+          actual=$(
+            (cd dist && LC_ALL=C sha256sum -- * | sort) | sha256sum | awk '{print $1}'
+          )
+          [[ -n "$EXPECTED_SHA256" && "$actual" == "$EXPECTED_SHA256" ]]
+
       - name: Generate build provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
         with:
@@ -84,7 +108,8 @@ jobs:
   # keeps its version equal to the package's.
   biotools:
     needs: publish
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:

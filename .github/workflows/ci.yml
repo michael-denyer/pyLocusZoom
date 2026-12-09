@@ -15,7 +15,8 @@ concurrency:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -34,7 +35,8 @@ jobs:
         run: uvx ruff@0.15.2 format --check src tests
 
   docs-lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -54,13 +56,13 @@ jobs:
 
       - name: Validate mermaid diagrams (maid)
         run: |
-          # shellcheck disable=SC2046
-          bash scripts/check-mermaid-maid.sh $(git ls-files '*.md')
+          set -euo pipefail
+          git ls-files -z '*.md' | xargs -0 -r bash scripts/check-mermaid-maid.sh
 
       - name: Validate mermaid diagrams (renderer parity)
         run: |
-          # shellcheck disable=SC2046
-          bash scripts/check-mermaid-render.sh $(git ls-files '*.md')
+          set -euo pipefail
+          git ls-files -z '*.md' | xargs -0 -r bash scripts/check-mermaid-render.sh
 
       - name: Lint YAML
         uses: ibiqlik/action-yamllint@2576378a8e339169678f9939646ee3ee325e845c  # v3.1.1
@@ -74,7 +76,8 @@ jobs:
           fail: true
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -94,17 +97,18 @@ jobs:
         run: uv python install "$PYTHON_VERSION"
 
       - name: Install dependencies
-        run: uv sync --extra dev --extra all
+        run: uv sync --frozen --extra dev --extra all
 
       - name: Run tests
         env:
           HYPOTHESIS_PROFILE: ci
-        run: uv run pytest
+        run: uv run --frozen pytest
 
   # The lock resolves pandas 3, but pyproject allows pandas 2 and downstream
   # users still run it. --no-sync keeps uv run from restoring the locked pandas.
   test-pandas2:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -129,7 +133,7 @@ jobs:
         run: uv run --no-sync pytest
 
   examples:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -163,7 +167,8 @@ jobs:
         run: uv run --frozen python scripts/execute_notebook.py examples/getting_started.ipynb
 
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -184,7 +189,7 @@ jobs:
   # The matrix runner and the Lean checker live in the agent-formal-verify
   # repository, not in this one; scripts/check-models.sh drives them.
   tla:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -209,7 +214,7 @@ jobs:
         run: FORMAL_VERIFY="$PWD/.formal-verify" scripts/check-models.sh tla
 
   lean:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       ELAN_VERSION: v4.2.4
@@ -229,7 +234,7 @@ jobs:
 
       - name: Install elan
         run: |
-          curl --fail --location --output "$RUNNER_TEMP/elan.tar.gz" \
+          curl --proto '=https' --tlsv1.2 --fail --location --output "$RUNNER_TEMP/elan.tar.gz" \
             "https://github.com/leanprover/elan/releases/download/$ELAN_VERSION/elan-x86_64-unknown-linux-gnu.tar.gz"
           echo "$ELAN_SHA256  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check
           tar --extract --gzip --file "$RUNNER_TEMP/elan.tar.gz" --directory "$RUNNER_TEMP"
