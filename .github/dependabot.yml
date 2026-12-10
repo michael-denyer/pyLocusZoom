@@ -6,6 +6,10 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    # Keep markdownlint-cli2-action in step with the markdownlint-cli2 version
+    # pinned in .pre-commit-config.yaml.
+    ignore:
+      - dependency-name: "DavidAnson/markdownlint-cli2-action"
     cooldown:
       default-days: 7
 
