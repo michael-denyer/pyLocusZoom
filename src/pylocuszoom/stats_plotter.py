@@ -5,6 +5,8 @@ Provides variant-centric visualizations:
 - Forest plots showing effect sizes with confidence intervals
 """
 
+from numbers import Real
+from sys import float_info
 from typing import Any, Optional, Tuple
 
 from ._data import prepare_pvalue_data
@@ -57,6 +59,7 @@ class StatsPlotter:
         p_col: str = Canonical.P,
         category_col: str = "category",
         effect_col: Optional[str] = None,
+        effect_null: Optional[float] = None,
         significance_threshold: ThresholdArg = UNSET,
         figsize: Tuple[float, float] = (10, 8),
     ) -> Any:
@@ -75,6 +78,9 @@ class StatsPlotter:
                 scatter; any other name must be a column of ``phewas_df``.
             effect_col: Optional column name for effect direction (beta/OR),
                 which must be a column of ``phewas_df`` when given.
+            effect_null: Reference value for the effect direction. The default
+                is 1 for a column named ``OR`` (case-insensitive), 0 otherwise.
+                Pass 1 for odds ratios stored under a different column name.
             significance_threshold: P-value threshold for the significance line.
                 Defaults to the plotter's ``genomewide_threshold``; pass None to
                 draw no line.
@@ -108,6 +114,15 @@ class StatsPlotter:
             parameter="effect_col",
             error_class=PheWASValidationError,
         )
+        if effect_null is None:
+            is_odds_ratio = (
+                isinstance(effect_col, str) and effect_col.casefold() == "or"
+            )
+            effect_null = 1.0 if is_odds_ratio else 0.0
+        elif not isinstance(effect_null, Real) or not (
+            -float_info.max <= effect_null <= float_info.max
+        ):
+            raise PheWASValidationError("effect_null must be a finite number")
 
         panel = PhewasPanel.from_frame(
             prepare_pvalue_data(
@@ -118,6 +133,7 @@ class StatsPlotter:
             p_col=p_col,
             category_col=category_col,
             effect_col=effect_col,
+            effect_null=effect_null,
             significance_threshold=significance_threshold,
         )
         return render_figure(self._backend, FigurePlan(panels=[panel], figsize=figsize))

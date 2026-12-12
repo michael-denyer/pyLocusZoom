@@ -563,6 +563,16 @@ class TestPlotAcrossBuilds:
         assert xs == {11_000, 12_000, 13_000}
         assert ax.get_xlim() == (10_500, 13_500)
 
+    def test_lifted_margins_use_only_surviving_rows_with_duplicate_labels(
+        self, plot_lifted, source_gwas_df
+    ):
+        frame = source_gwas_df.set_axis([0] * len(source_gwas_df))
+        lifter = InMemoryLifter({("chr1", 1_999): 11_999})
+
+        fig = plot_lifted(lifter, frame)
+
+        assert fig.axes[0].get_xlim() == (10_500, 13_500)
+
     @pytest.mark.parametrize("chrom_col", ["chrom", None])
     def test_lifts_a_frame_by_its_configured_chromosome_column(
         self, plot_lifted, source_gwas_df, chrom_col

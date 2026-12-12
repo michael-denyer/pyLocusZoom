@@ -22,7 +22,11 @@ guarantees `1 ≤ start < end`; `config.py::_require_lead_in_region` guarantees
 Types: Python ints are unbounded, so every position is an `Int`. Positions are
 1-based; the lifter speaks 0-based on both sides. A frame is the list of its
 position column, already restricted to the region's chromosome; the other
-columns do not enter the arithmetic.
+columns do not enter the arithmetic. List order supplies row identity.
+Python assigns unique row keys when the selected frame has repeated index
+labels, so its source-position lookup uses the same surviving rows as the
+model's `(source position, lifted position)` pairs. Choosing a particular
+lead variant among those rows is part of plot preparation, outside this model.
 
 What is proved for every size (no bound): `lift_window_ordered` (a),
 `lift_window_contains` (b), `window_start_margin` / `window_end_margin` (c),

@@ -20,15 +20,15 @@
      write     save_annotations: to_csv, the archive close      GWrite
      replace   staged_path: os.replace                          GReplace
      cleanup   staged_path: unlink(missing_ok)                  GCleanup
-     glob      clear_cache: both globs, eagerly                 CGlob
+     glob      clear_cache: list managed entries                CGlob
      unlink    clear_cache: cache_file.unlink()                 CUnlink
 
    ZipFile opens the entry once and reads both members from that descriptor,
    so GLoad observes one content. Anything but a complete archive is a miss
-   (the except arms of load_annotations). The two globs are unpacked into one tuple before the loop
-   starts, so CGlob is one snapshot and the unlinks follow one at a time. The
-   sibling name is ".{entry.name}.XXXX.part"; it ends in ".part", so neither
-   "*.csv" nor "annotations_*.zip" matches it and Matches holds the entry only.
+   (the except arms of load_annotations). CGlob takes a snapshot of this
+   directory's managed entries and the unlinks follow one at a time. Only
+   annotation ZIPs and legacy gene/exon CSVs with a cache key qualify.
+   A staged sibling ends in ".part", so Matches holds the entry only.
 
    Failure injection: a process in FailProcs raises at FailStage. "fetch"
    propagates to the caller; "create", "write" and "replace" are OSError,
@@ -62,7 +62,7 @@ NoPart == [c |-> "none", own |-> None]
 Absent == [c |-> "absent", gen |-> None]
 Fails(p, stage) == p \in FailProcs /\ FailStage = stage
 
-\* clear_cache: what "*.csv" and "annotations_*.zip" match.
+\* clear_cache: the published entry is the only managed name in this model.
 Matches == IF dest.c = "absent" THEN {} ELSE {"dest"}
 
 Init ==
@@ -208,7 +208,7 @@ TypeOK ==
   /\ out \in [Getters -> {"none", "hit", "saved", "warned", "fetcherr"}]
   /\ seen \in [Getters -> {"none", "absent", "good", "corrupt", "partial"}]
   /\ todo \in [Clearers -> SUBSET ({"dest"} \cup Names)]
-  \* One entry matches the globs, so one clear deletes at most one file.
+  \* One entry matches, so one clear deletes at most one file.
   /\ deleted \in [Clearers -> 0..1]
   /\ lost \in BOOLEAN
 

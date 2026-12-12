@@ -53,8 +53,10 @@ from .panels import (
 )
 from .recombination import get_recombination_rate_for_region
 from .reference_genes import get_genes_for_build, source_for
+from .schemas import RECOMBINATION_PLOT
 from .species import Species, resolve_species
 from .utils import DataFrameLike, to_pandas
+from .validation import check
 
 T = TypeVar("T")
 
@@ -165,12 +167,12 @@ class LocusZoomPlotter:
     ) -> pd.DataFrame:
         """Get a region's recombination rates, or raise why there are none.
 
-        Caches frames per region, build and lifter. A failure is not cached,
-        so the next plot of the region retries a download that failed.
+        Caches frames per region, build and hashable lifter. A failure is
+        not cached, so the next plot of the region retries it.
         """
-        cache_key = (chrom, start, end, self.genome_build, lifter)
-        if cache_key not in self._recomb_cache:
-            self._recomb_cache[cache_key] = get_recombination_rate_for_region(
+
+        def load() -> pd.DataFrame:
+            rates = get_recombination_rate_for_region(
                 chrom=chrom,
                 start=start,
                 end=end,
@@ -179,6 +181,16 @@ class LocusZoomPlotter:
                 genome_build=self.genome_build,
                 lifter=lifter,
             )
+            check(rates, RECOMBINATION_PLOT)
+            return rates
+
+        try:
+            hash(lifter)
+        except TypeError:
+            return load()
+        cache_key = (chrom, start, end, self.genome_build, lifter)
+        if cache_key not in self._recomb_cache:
+            self._recomb_cache[cache_key] = load()
         return self._recomb_cache[cache_key]
 
     def plot(
@@ -268,14 +280,19 @@ class LocusZoomPlotter:
             panels=panels,
         )
         lifter = liftover.resolve()
+        lead_rows = None
         if lifter is not None:
-            [gwas_df], region, [ld] = self._lift(
+            [gwas_df], region, [ld], [lead_rows] = self._lift(
                 [gwas_df], config.region, columns, [ld], lifter
             )
             config = config.model_copy(update={"region": region, "ld": ld})
         return self._render_regional(
             config,
-            [AssociationInput.prepare(gwas_df, config.region, columns, ld)],
+            [
+                AssociationInput.prepare(
+                    gwas_df, config.region, columns, ld, lead_rows=lead_rows
+                )
+            ],
             threshold=resolve_threshold(
                 significance_threshold, self.genomewide_threshold
             ),
@@ -292,11 +309,14 @@ class LocusZoomPlotter:
         columns: ColumnConfig,
         lds: List[LDConfig],
         lifter: CoordinateLifter,
-    ) -> tuple[List[pd.DataFrame], RegionConfig, List[LDConfig]]:
+    ) -> tuple[
+        List[pd.DataFrame], RegionConfig, List[LDConfig], List[Optional[pd.Index]]
+    ]:
         """Lift validated source-build panels to the plotter's build.
 
-        Returns the lifted frames, the lifted window and each panel's LD
-        config with its lead lifted. A lead the lift drops is auto-detected
+        Returns the lifted frames, the lifted window, each panel's LD
+        config with its lead lifted, and the surviving rows at each requested
+        source lead. A lead the lift drops is auto-detected
         instead, unless the panel computes LD from a fileset, which needs
         the lead; that is an error rather than a warning the next check
         would contradict.
@@ -332,6 +352,7 @@ class LocusZoomPlotter:
                 ld.model_copy(update={"lead_pos": lead})
                 for ld, lead in zip(lds, window.lead_positions)
             ],
+            window.lead_rows,
         )
 
     def plot_stacked(
@@ -405,8 +426,9 @@ class LocusZoomPlotter:
         )
         panel_lds = config.panel_lds()
         lifter = liftover.resolve()
+        panel_lead_rows: List[Optional[pd.Index]] = [None] * len(gwas_dfs)
         if lifter is not None:
-            gwas_dfs, region, panel_lds = self._lift(
+            gwas_dfs, region, panel_lds, panel_lead_rows = self._lift(
                 gwas_dfs, config.region, columns, panel_lds, lifter
             )
             config = config.model_copy(update={"region": region})
@@ -417,8 +439,11 @@ class LocusZoomPlotter:
                 columns,
                 panel_ld,
                 panel_labels[index] if panel_labels is not None else None,
+                lead_rows=lead_rows,
             )
-            for index, (frame, panel_ld) in enumerate(zip(gwas_dfs, panel_lds))
+            for index, (frame, panel_ld, lead_rows) in enumerate(
+                zip(gwas_dfs, panel_lds, panel_lead_rows)
+            )
         ]
         return self._render_regional(
             config,
@@ -533,8 +558,10 @@ class LocusZoomPlotter:
             if fetched is not None and not fetched.genes.empty:
                 genes_df = fetched.genes
                 exons_df = fetched.exons if exons_df is None else exons_df
-        recomb_df = inputs.recomb_df
-        if display.show_recombination and recomb_df is None:
+        recomb_df = inputs.recomb_df if display.show_recombination else None
+        if recomb_df is not None and not recomb_df.empty:
+            check(recomb_df, RECOMBINATION_PLOT)
+        elif display.show_recombination and recomb_df is None:
             recomb_df = _optional_layer(
                 "Recombination overlay",
                 lambda: self._get_recomb_for_region(
@@ -573,6 +600,12 @@ class LocusZoomPlotter:
                     end=region.end,
                     plink_path=self.plink_path,
                     species=self.species,
+                    protected_columns=(
+                        request.columns.chrom_col,
+                        request.columns.pos_col,
+                        request.columns.p_col,
+                        request.rs_col,
+                    ),
                 ),
                 EmptyLDOutputError,
                 LDUnavailableError,

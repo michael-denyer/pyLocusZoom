@@ -35,6 +35,8 @@
 (* The two checked modes run _holds_only_maps first. A writer in Readers   *)
 (* is get_recombination_rate_for_region: it runs ensure_recomb_maps and    *)
 (* then load_recombination_map's exists() and open.                        *)
+(* These readers have a built-in species source. The loader rejects other  *)
+(* species without a caller directory before reading the managed cache.   *)
 (*                                                                         *)
 (* Each writer owns one tempfile.TemporaryDirectory (tmp) holding a        *)
 (* staging directory (stgAt, stg). The staging directory is renamed into   *)

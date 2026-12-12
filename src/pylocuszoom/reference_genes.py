@@ -23,6 +23,7 @@ from pathlib import Path
 from ._gene_cache import cache_root, clear_cache, load_annotations, save_annotations
 from ._gene_source import GeneAnnotations, GeneSource
 from .ensembl import ensembl_source
+from .exceptions import ValidationError
 from .genome_build import resolve_build
 from .logging import logger
 from .species import Species
@@ -30,20 +31,29 @@ from .ucsc import ucsc_source
 from .utils import normalize_chrom
 
 
-def source_for(species: str | Species, genome_build: str | None = None) -> GeneSource:
+def source_for(
+    species: str | Species | None, genome_build: str | None = None
+) -> GeneSource:
     """Pick the GeneSource that can serve this species and genome build.
 
     Args:
-        species: Species name, alias or record, used when Ensembl serves
-            the build.
+        species: Species name, alias or record. Required when no UCSC
+            build is available.
         genome_build: Build the caller's data is in. A build only UCSC serves
             selects the UCSC source; anything else stays on Ensembl.
 
     Returns:
         The source to fetch from, already bound to the species or genome.
+
+    Raises:
+        ValidationError: If the available source needs a species.
     """
     build = resolve_build(genome_build)
     if build is None or build.ucsc_genome is None:
+        if species is None:
+            raise ValidationError(
+                "Specify a species or UCSC genome build to fetch genes automatically."
+            )
         return ensembl_source(species, genome_build)
 
     logger.debug(

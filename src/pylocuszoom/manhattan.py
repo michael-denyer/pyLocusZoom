@@ -13,7 +13,7 @@ from .config import GenomeWideConfig, GenomeWideStyle
 from .exceptions import ValidationError
 from .schemas import (
     Canonical,
-    genomewide_position_spec,
+    genomewide_coordinate_spec,
     gwas_plot_spec,
     qq_weight_spec,
 )
@@ -338,9 +338,9 @@ def prepare_genomewide_frames(
         for df in dfs
     ]
     # Rows dropped for their p-value are never laid out, so only the
-    # survivors' positions are checked.
+    # survivors' coordinates are checked.
     for frame in plottable:
-        check(frame, genomewide_position_spec(config.pos_col))
+        check(frame, genomewide_coordinate_spec(config.pos_col, config.chrom_col))
     chrom_col, pos_col = Canonical.CHROM, Canonical.POS
     filtered = []
     for frame in plottable:

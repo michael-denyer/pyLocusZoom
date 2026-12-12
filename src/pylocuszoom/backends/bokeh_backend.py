@@ -31,7 +31,7 @@ from bokeh.models import (
 from bokeh.plotting import figure
 from matplotlib.colors import LinearSegmentedColormap, to_hex
 
-from ..colors import FOOTER_COLOR
+from ..colors import FOOTER_COLOR, LD_NA_COLOR
 from . import convert_latex_to_unicode, register_backend
 from ._coerce import (
     broadcast,
@@ -629,8 +629,13 @@ class BokehBackend:
 
     def format_xaxis_mb(self, ax: figure) -> None:
         """Format x-axis to show megabase values."""
+        ax.xaxis.ticker = BasicTicker(min_interval=1)
         ax.xaxis.formatter = CustomJSTickFormatter(
-            code="return (tick / 1e6).toFixed(2);"
+            code="""
+                const step = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : 1;
+                const precision = Math.max(2, Math.ceil(Math.log10(1e6 / Math.max(1, step))));
+                return (tick / 1e6).toFixed(precision);
+            """
         )
 
     def axvline(
@@ -740,7 +745,7 @@ class BokehBackend:
             palette=palette,
             low=vmin,
             high=vmax,
-            nan_color="#808080",  # Grey for missing
+            nan_color=LD_NA_COLOR,
         )
 
         # A masked cell is one the caller shaped out, so no rect is emitted for

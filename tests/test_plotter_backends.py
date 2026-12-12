@@ -7,6 +7,7 @@ from hypothesis import settings as hyp_settings
 
 from pylocuszoom import DisplayConfig, EqtlInput, FinemappingInput, PanelInputs
 from pylocuszoom.backends import BUILTIN_BACKENDS
+from pylocuszoom.colors import NO_DATA_COLOR
 from pylocuszoom.plotter import LocusZoomPlotter
 from tests.conftest import FIGURE_TYPES
 from tests.figure_probes import INTERACTIVE_BACKENDS, PROBES
@@ -85,6 +86,27 @@ class TestBackendIntegration:
             f"expected >=2 axes with scatter data, got {len(scatter_axes)}"
         )
 
+    @pytest.mark.parametrize("backend", ["matplotlib", "plotly"])
+    @pytest.mark.parametrize(
+        "start,end", [(1_001_000, 1_002_000), (1_001_000, 1_001_001)]
+    )
+    def test_narrow_regional_axis_labels_are_distinct(
+        self, backend, start, end, tiny_regional_gwas_df
+    ):
+        gwas = tiny_regional_gwas_df.iloc[:2].assign(pos=[start, end])
+        fig = LocusZoomPlotter(species=None, backend=backend).plot(
+            gwas,
+            chrom=1,
+            start=start,
+            end=end,
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+        )
+
+        ticks, labels = PROBES[backend].xticks(fig)
+        visible = [label for tick, label in zip(ticks, labels) if start <= tick <= end]
+        assert len(visible) >= 2
+        assert len(set(visible)) == len(visible)
+
 
 class TestBackendEQTLFinemapping:
     """Tests for eQTL and fine-mapping support across all backends."""
@@ -100,6 +122,29 @@ class TestBackendEQTLFinemapping:
                 "gene": ["GENE1", "GENE1", "GENE1"],
             }
         )
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_missing_eqtl_effect_keeps_a_neutral_point_and_hover(
+        self, backend, tiny_regional_gwas_df, sample_eqtl_df
+    ):
+        eqtl = sample_eqtl_df.assign(
+            effect_size=pd.array([0.5, -0.3, pd.NA, -0.2], dtype="Float64"),
+            gene=["GENE_A", "GENE_A", "GENE_MISSING_EFFECT", "GENE_A"],
+        )
+        fig = LocusZoomPlotter(species=None, backend=backend).plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+            panels=PanelInputs(eqtl=EqtlInput(data=eqtl)),
+        )
+
+        probe = PROBES[backend]
+        assert probe.marker_x(fig, panel=1) == eqtl["pos"].tolist()
+        assert probe.marker_x(fig, panel=1, color=NO_DATA_COLOR) == [1_600_000]
+        if backend in INTERACTIVE_BACKENDS:
+            assert "GENE_MISSING_EFFECT" in probe.hover_values(fig)
 
     @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
     @pytest.mark.parametrize(

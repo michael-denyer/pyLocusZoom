@@ -138,7 +138,7 @@ _SAIGE_SPEC = LoaderSpec(
     log_fmt="Loaded SAIGE file with {n} variants",
     read={"sep": "\t"},
     col_map={"POS": Canonical.POS, "MarkerID": Canonical.RS, "CHR": Canonical.CHROM},
-    col_candidates={Canonical.P: ("p.value.NA", "p.value")},
+    col_candidates={Canonical.P: ("p.value", "p.value.NA")},
     schema=_GWAS_SCHEMA,
 )
 
@@ -146,6 +146,8 @@ _SAIGE_SPEC = LoaderSpec(
 def load_saige(filepath: Union[str, Path]) -> pd.DataFrame:
     """Load SAIGE association results.
 
+    Uses ``p.value`` (SPA-adjusted for binary traits) when present. Files
+    carrying only the unadjusted ``p.value.NA`` column use that column instead.
     See the module docstring for the shared GWAS loader arguments and return value.
 
     Example:

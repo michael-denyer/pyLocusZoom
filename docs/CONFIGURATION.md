@@ -42,8 +42,10 @@ Each kind of data has its own subfolder of the base:
 
 Replacing the map set never touches the chains, and a region fetched from
 Ensembl never collides with the same region fetched from UCSC.
-`clear_gene_cache("ensembl")` or `clear_gene_cache("ucsc")` empties one gene
-cache; see [Automatic Gene Annotations](USER_GUIDE.md#automatic-gene-annotations-from-ensembl).
+`clear_gene_cache("ensembl")` or `clear_gene_cache("ucsc")` removes only that
+source's annotation archives and legacy gene and exon CSVs with recognised
+cache keys. Other files in the directory are left alone.
+See [Automatic Gene Annotations](USER_GUIDE.md#automatic-gene-annotations-from-ensembl).
 
 The base directory is resolved in one place,
 [`utils._platform_cache_base()`](../src/pylocuszoom/utils.py).

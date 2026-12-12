@@ -4,15 +4,19 @@ Provides utilities for loading, validating, and preparing statistical
 fine-mapping results (SuSiE, FINEMAP, etc.) for visualization.
 """
 
+from numbers import Complex, Real
 from typing import List, Optional
 
 import pandas as pd
 
-from .exceptions import FinemappingValidationError
+from .exceptions import FinemappingValidationError, ValidationError
 from .logging import logger
 from .schemas import Canonical, finemapping_plot_spec
 from .utils import filter_by_region
 from .validation import check
+
+_CS_ID_MIN = -(2**63)
+_CS_ID_STOP = 2**63
 
 
 def filter_finemapping_by_region(
@@ -62,13 +66,61 @@ def get_credible_sets(
 
     Returns:
         Sorted list of unique credible set IDs (excluding 0/NA).
+
+    Raises:
+        FinemappingValidationError: If an assignment is not a whole number.
     """
     if cs_col not in df.columns:
         return []
-    # Filter out variants not in a credible set (typically cs=0 or NA)
-    cs_values = df[cs_col].dropna()
-    cs_values = cs_values[cs_values != 0]
-    return sorted(cs_values.unique().tolist())
+    return _assigned_credible_sets(_normalize_credible_set_ids(df[cs_col]))
+
+
+def _assigned_credible_sets(values: pd.Series) -> list[int]:
+    """List the distinct assigned IDs in a normalized membership column."""
+    return sorted(int(cs_id) for cs_id in values.dropna().unique() if cs_id != 0)
+
+
+def _normalize_credible_set_ids(
+    values: pd.Series,
+    error_class: type[ValidationError] = FinemappingValidationError,
+) -> pd.Series:
+    """Convert whole-number assignments to integers while preserving missing IDs."""
+    try:
+        kind = values.dtype.kind
+        if kind in "fu":
+            # Nullable floats truncate fractions and unsigned integers can wrap
+            # on cast. Validate the values while they still have their input dtype.
+            if (values.lt(_CS_ID_MIN) | values.ge(_CS_ID_STOP)).any():
+                raise ValueError("credible-set ID is outside the signed int64 range")
+            if kind == "f" and values.dropna().mod(1).ne(0).any():
+                raise ValueError("credible-set ID has a fractional part")
+        if kind in "bifu":
+            return values.astype("Int64")
+        return pd.Series(
+            [_parse_credible_set_id(value) for value in values],
+            dtype="Int64",
+            index=values.index,
+            name=values.name,
+        )
+    except (TypeError, ValueError, OverflowError) as e:
+        raise error_class(
+            f"Credible set column '{values.name}' must contain signed 64-bit integers "
+            "or missing values"
+        ) from e
+
+
+def _parse_credible_set_id(value) -> int | None:
+    """Parse mixed and string columns without using floating-point coercion."""
+    if pd.isna(value):
+        return None
+    if isinstance(value, Complex) and not isinstance(value, Real):
+        raise ValueError("credible-set ID is complex")
+    number = int(value)
+    if not _CS_ID_MIN <= number < _CS_ID_STOP:
+        raise ValueError("credible-set ID is outside the signed int64 range")
+    if not isinstance(value, (str, bytes)) and value != number:
+        raise ValueError("credible-set ID has a fractional part")
+    return number
 
 
 def filter_by_credible_set(
@@ -91,7 +143,8 @@ def filter_by_credible_set(
             f"Cannot filter by credible set: column '{cs_col}' not found. "
             f"Available columns: {list(df.columns)}"
         )
-    return df[df[cs_col] == cs_id].copy()
+    assignments = _normalize_credible_set_ids(df[cs_col])
+    return df[assignments == cs_id].copy()
 
 
 def prepare_finemapping_for_plotting(

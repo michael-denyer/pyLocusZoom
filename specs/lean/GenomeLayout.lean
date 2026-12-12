@@ -8,8 +8,8 @@ Source: `src/pylocuszoom/manhattan.py`
   and `total_length=cumulative`.
 * `manhattan.py::_apply_genome_layout`: `map(layout.offsets) + pos`.
 * `manhattan.py::prepare_genomewide_frames`: every row that survives p-value
-  filtering is checked against `schemas.py::genomewide_position_spec`, which
-  rejects a null, non-numeric or below-1 position.
+  filtering is checked against `schemas.py::genomewide_coordinate_spec`, which
+  rejects a null chromosome or a null, non-numeric or below-1 position.
 * `src/pylocuszoom/panels/miami.py::miami_plan`: a highlight region is drawn
   from `offsets[chrom] + start` to `offsets[chrom] + min(end, max_positions[chrom])`
   and skipped when `start > max_positions[chrom]`.
@@ -478,7 +478,7 @@ theorem maxes_nonneg (chroms : List (List Int)) (gap : Int) (hgap : 0 ≤ gap)
 Named hypotheses:
 * `hgap`  : `0 ≤ gap`. Enforced by `GenomeWideStyle.chrom_gap` (`ge=0`).
 * `hpos`  : every plotted position is `≥ 0`. Implied by the intake check
-            `1 ≤ pos` (`prepare_genomewide_frames`, `genomewide_position_spec`).
+            `1 ≤ pos` (`prepare_genomewide_frames`, `genomewide_coordinate_spec`).
 * `hone`  : `1 ≤ gap + q` for every plotted position `q`, that is positions
             `≥ 1` (1-based coordinates), or positions `≥ 0` with `gap ≥ 1`.
             Follows from `hgap` and the same intake check.

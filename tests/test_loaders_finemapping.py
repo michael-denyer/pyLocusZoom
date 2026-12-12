@@ -1,6 +1,8 @@
 """Tests for the fine-mapping result loaders."""
 
 import pytest
+from pandas import isna
+from pandas.api.types import is_integer_dtype
 
 from pylocuszoom.loaders import (
     load_caviar,
@@ -87,6 +89,25 @@ class TestFINEMAPLoader:
         df = load_finemap(finemap_file)
         assert "cs" not in df.columns
         assert df["pip"].tolist() == [0.85, 0.12, 0.02, 0.01]
+
+    def test_load_finemap_keeps_integral_and_missing_membership(self, tmp_path):
+        path = tmp_path / "results.snp"
+        path.write_text("position prob cs\n100 0.8 1.0\n200 0.2 NA\n")
+
+        df = load_finemap(path, cs_col="membership")
+
+        assert df["pip"].tolist() == [0.8, 0.2]
+        assert df["membership"].iloc[:1].tolist() == [1]
+        assert is_integer_dtype(df["membership"].dtype)
+        assert isna(df["membership"].iloc[1])
+
+    @pytest.mark.parametrize("membership", ["1.5", "inf", "invalid"])
+    def test_load_finemap_rejects_invalid_membership(self, tmp_path, membership):
+        path = tmp_path / "results.snp"
+        path.write_text(f"position prob cs\n100 0.8 {membership}\n")
+
+        with pytest.raises(LoaderValidationError, match="membership.*integers"):
+            load_finemap(path, cs_col="membership")
 
     def test_load_finemap_values(self, finemap_file):
         """Test that values are loaded correctly."""

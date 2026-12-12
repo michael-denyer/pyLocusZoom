@@ -3,6 +3,7 @@
 from typing import Any, Literal, Optional
 
 import numpy as np
+import pandas as pd
 
 from ..backends.base import PlotBackend
 
@@ -61,3 +62,13 @@ def add_significance_line(
         backend.axvline(ax, x=value, **style)
     else:
         backend.axhline(ax, y=value, **style)
+
+
+def set_regional_pvalue_ylim(
+    backend: PlotBackend, ax: Any, y_max: float, threshold: Optional[float]
+) -> None:
+    """Leave headroom above both the highest point and the significance line."""
+    if threshold is not None:
+        y_max = max(-np.log10(threshold), y_max)
+    if pd.notna(y_max) and y_max > 0:
+        backend.set_ylim(ax, 0, y_max * 1.15)

@@ -651,6 +651,28 @@ def test_heatmap_highlights_selected_variant_at_duplicate_source_position():
     assert [patch.get_width() for patch in outlines] == [100, 100]
 
 
+def test_heatmap_rejects_a_requested_variant_id_at_multiple_positions():
+    frame = pd.DataFrame(
+        {
+            "chr": 1,
+            "pos": [100, 200, 300],
+            "p_value": [0.1, 0.01, 0.05],
+            "rs": ["a", "b", "a"],
+        }
+    )
+    heatmap = LDHeatmapInput(matrix=pd.DataFrame(np.eye(2)), snp_ids=["a", "b"])
+    with pytest.raises(ValidationError, match="multiple genomic positions.*'a'"):
+        LocusZoomPlotter(species=None).plot(
+            frame,
+            chrom=1,
+            start=50,
+            end=350,
+            ld=LDConfig(lead_pos=100),
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+            panels=PanelInputs(ld_heatmap=heatmap),
+        )
+
+
 @pytest.mark.parametrize("with_genes", [False, True])
 @pytest.mark.parametrize("with_recombination", [False, True])
 def test_regional_colorbar_preserves_genomic_display_alignment(

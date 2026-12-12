@@ -452,7 +452,8 @@ class LiftedWindow:
     """Regional frames lifted to the target build, and the window around them.
 
     Attributes:
-        frames: Each input frame's in-region rows that lifted, in input order.
+        frames: Each input frame's in-region rows that lifted, in input order
+            with unique row keys local to that frame.
         start: Window start in the target build, keeping the requested margin
             before the first lifted SNP of any frame.
         end: Window end in the target build, keeping the requested margin
@@ -461,6 +462,8 @@ class LiftedWindow:
             none or ``lead_drops`` says why it cannot be used.
         lead_drops: Why each requested lead was dropped, or None where it was
             kept or there was none.
+        lead_rows: In each lifted frame, the keys of rows at the requested
+            source position. None where a lead was dropped or not requested.
         notes: Sentences the caller should pass on to the user: a region
             rearranged between builds.
     """
@@ -470,6 +473,7 @@ class LiftedWindow:
     end: int
     lead_positions: List[Optional[int]]
     lead_drops: List[Optional[LeadDrop]]
+    lead_rows: List[Optional[pd.Index]]
     notes: Tuple[str, ...]
 
 
@@ -514,6 +518,10 @@ def lift_window(
         selected = filter_by_region(
             frame, region=(chrom, start, end), chrom_col=chrom_col, pos_col=pos_col
         )
+        # The frame's index labels may repeat. The lift preserves this local
+        # index so a surviving row can be traced back to its source position.
+        if not selected.index.is_unique:
+            selected.index = pd.RangeIndex(len(selected))
         lift = liftover_region(
             selected,
             chrom=chrom,
@@ -559,5 +567,11 @@ def lift_window(
             None if drop else lift.lead_pos for lift, drop in zip(lifts, drops)
         ],
         lead_drops=drops,
+        lead_rows=[
+            source_pos.index[source_pos.eq(lead_pos)]
+            if lead_pos is not None and drop is None
+            else None
+            for lead_pos, drop, source_pos in zip(lead_positions, drops, sources)
+        ],
         notes=tuple(dict.fromkeys(notes)),
     )

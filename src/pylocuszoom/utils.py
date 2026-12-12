@@ -22,6 +22,14 @@ if TYPE_CHECKING:
 DataFrameLike = Union[pd.DataFrame, "SparkDataFrame"]
 
 
+def _unused_column_name(columns: pd.Index, preferred: str) -> str:
+    """Pick a name for a derived column without replacing an input column."""
+    name = preferred
+    while name in columns:
+        name += "_"
+    return name
+
+
 def _platform_cache_base() -> Path:
     """Return the platform-appropriate pyLocusZoom cache root.
 

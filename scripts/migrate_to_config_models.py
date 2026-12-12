@@ -8,9 +8,8 @@ that its column, lead, colouring, annotation and figure-size options are
 passed as a ``ColocConfig`` (the thresholds and title stay keywords). Every ``PanelInputs`` call, the
 rewritten ones and 4.x ones alike, passes each optional panel's options as
 the 5.0 nested model (``eqtl_df=df, eqtl_gene=g`` becomes
-``eqtl=EqtlInput(data=df, gene=g)``). Files are edited in place and
-the needed names are added to an existing ``from pylocuszoom import`` or as
-a new import after the last one; run ``ruff check --fix`` and
+``eqtl=EqtlInput(data=df, gene=g)``). Files are edited in place and the
+needed names are imported before the rewritten calls. Run ``ruff check --fix`` and
 ``ruff format`` afterwards.
 
 Usage:
@@ -178,44 +177,61 @@ class Rewriter(cst.CSTTransformer):
         return call.with_changes(args=kept)
 
 
+def _import_preamble_end(module: cst.Module) -> tuple[int, int]:
+    """Find the insertion point after a docstring and leading imports."""
+    for index, line in enumerate(module.body):
+        if not isinstance(line, cst.SimpleStatementLine):
+            return index, 0
+        start = int(index == 0 and module.get_docstring() is not None)
+        for offset, stmt in enumerate(line.body[start:], start):
+            if not isinstance(stmt, (cst.Import, cst.ImportFrom)):
+                return index, offset
+    return len(module.body), 0
+
+
+def _leading_pylocuszoom_imports(
+    module: cst.Module, line_index: int, offset: int
+) -> list[cst.ImportAlias]:
+    """Find named imports from pylocuszoom before any executable statements."""
+    return [
+        alias
+        for index, line in enumerate(module.body[: line_index + 1])
+        if isinstance(line, cst.SimpleStatementLine)
+        for stmt in (line.body[:offset] if index == line_index else line.body)
+        if isinstance(stmt, cst.ImportFrom)
+        and not stmt.relative
+        and isinstance(stmt.module, cst.Name)
+        and stmt.module.value == "pylocuszoom"
+        and not isinstance(stmt.names, cst.ImportStar)
+        for alias in stmt.names
+    ]
+
+
 def _add_import(module: cst.Module, names: set) -> cst.Module:
-    class Importer(cst.CSTTransformer):
-        done = False
-
-        def leave_ImportFrom(self, original, updated):
-            if self.done or updated.module is None:
-                return updated
-            if cst.Module([]).code_for_node(updated.module) != "pylocuszoom":
-                return updated
-            if isinstance(updated.names, cst.ImportStar):
-                return updated
-            present = {n.name.value for n in updated.names}
-            extra = [cst.ImportAlias(cst.Name(n)) for n in sorted(names - present)]
-            if not extra:
-                self.done = True
-                return updated
-            aliases = [
-                a.with_changes(comma=cst.MaybeSentinel.DEFAULT) for a in updated.names
-            ]
-            self.done = True
-            return updated.with_changes(names=aliases + extra)
-
-    importer = Importer()
-    module = module.visit(importer)
-    if importer.done:
+    line_index, offset = _import_preamble_end(module)
+    present = {
+        alias.name.value
+        for alias in _leading_pylocuszoom_imports(module, line_index, offset)
+        if alias.asname is None or alias.asname.name.value == alias.name.value
+    }
+    missing = names - present
+    if not missing:
         return module
-    line = cst.parse_statement(f"from pylocuszoom import {', '.join(sorted(names))}\n")
-    body = list(module.body)
-    last = max(
-        (
-            i
-            for i, s in enumerate(body)
-            if isinstance(s, cst.SimpleStatementLine)
-            and any(isinstance(x, (cst.Import, cst.ImportFrom)) for x in s.body)
-        ),
-        default=-1,
+    line = cst.parse_statement(
+        f"from pylocuszoom import {', '.join(sorted(missing))}\n"
     )
-    body.insert(last + 1, line)
+    body = list(module.body)
+    if offset:
+        # A semicolon-separated line can contain both a future import and
+        # the call that needs a new import. Insert between the two statements.
+        mixed = body[line_index]
+        assert isinstance(mixed, cst.SimpleStatementLine)
+        assert isinstance(line, cst.SimpleStatementLine)
+        body[line_index] = mixed.with_changes(
+            body=[*mixed.body[:offset], *line.body, *mixed.body[offset:]]
+        )
+    else:
+        body.insert(line_index, line)
     return module.with_changes(body=body)
 
 
@@ -239,6 +255,8 @@ def rewrite_notebook(path: Path) -> None:
 
     nb = nbformat.read(path, as_version=4)
     needed: set = set()
+    import_cell = None
+    first_rewritten = None
     for cell in nb.cells:
         if cell.cell_type != "code":
             continue
@@ -246,17 +264,21 @@ def rewrite_notebook(path: Path) -> None:
             module, cell_needed = rewrite_source(cell.source)
         except cst.ParserSyntaxError:
             continue
+        if (
+            first_rewritten is None
+            and import_cell is None
+            and _leading_pylocuszoom_imports(module, *_import_preamble_end(module))
+        ):
+            import_cell = (cell, module)
         if cell_needed:
+            if first_rewritten is None:
+                first_rewritten = (cell, module)
             cell.source = module.code.rstrip("\n")
             needed |= cell_needed
-    if not needed:
+    if first_rewritten is None:
         return
-    for cell in nb.cells:
-        if cell.cell_type == "code" and "from pylocuszoom import" in cell.source:
-            cell.source = _add_import(
-                cst.parse_module(cell.source), needed
-            ).code.rstrip("\n")
-            break
+    cell, module = import_cell or first_rewritten
+    cell.source = _add_import(module, needed).code.rstrip("\n")
     nbformat.write(nb, path)
     print(f"rewrote {path}: {', '.join(sorted(needed))}")
 

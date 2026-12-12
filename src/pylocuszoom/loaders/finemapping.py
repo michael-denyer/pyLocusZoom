@@ -15,6 +15,8 @@ from typing import Union
 
 import pandas as pd
 
+from ..exceptions import LoaderValidationError
+from ..finemapping import _normalize_credible_set_ids
 from ..schemas import FINEMAPPING_LOAD
 from ._engine import LoaderSpec, _load_tabular
 
@@ -23,8 +25,8 @@ def _susie_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Standardize SuSiE credible set: -1 or NA (not in a set) become 0."""
     cs_col = out_cols["cs_col"]
     if cs_col in df.columns:
-        df[cs_col] = df[cs_col].fillna(0).astype(int)
-        df.loc[df[cs_col] < 0, cs_col] = 0
+        ids = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
+        df[cs_col] = ids.clip(lower=0).fillna(0).astype(int)
     return df
 
 
@@ -70,6 +72,14 @@ def load_susie(
     return _load_tabular(filepath, _SUSIE_SPEC, cs_col=cs_col)
 
 
+def _finemap_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
+    """Keep unassigned FINEMAP rows missing in the integer assignment column."""
+    cs_col = out_cols["cs_col"]
+    if cs_col in df.columns:
+        df[cs_col] = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
+    return df
+
+
 _FINEMAP_SPEC = LoaderSpec(
     log_fmt="Loaded FINEMAP file with {n} variants",
     read={"sep": r"\s+"},
@@ -80,6 +90,7 @@ _FINEMAP_SPEC = LoaderSpec(
         "chromosome": "chr",
         "cs": "cs_col",
     },
+    transform=_finemap_cs,
     schema=FINEMAPPING_LOAD,
 )
 
@@ -128,7 +139,8 @@ def _polyfun_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Normalize the credible-set column to non-null integers."""
     cs_col = out_cols["cs_col"]
     if cs_col in df.columns:
-        df[cs_col] = df[cs_col].fillna(0).astype(int)
+        ids = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
+        df[cs_col] = ids.fillna(0).astype(int)
     return df
 
 

@@ -95,13 +95,15 @@ class _RecordingSecondaryBackend:
 
     def __init__(self):
         self.calls = []
+        self.shaded_spans = []
 
     def create_twin_axis(self, ax):
         self.calls.append("create_twin_axis")
         return ("secondary-handle", "y2")
 
-    def fill_between(self, ax, *args, **kwargs):
+    def fill_between(self, ax, x, y1, y2, **kwargs):
         self.calls.append("fill_between")
+        self.shaded_spans.append((list(x), list(y2)))
 
     def line(self, ax, x, y, **kwargs):
         self.calls.append("line")
@@ -150,6 +152,22 @@ class TestRecombinationOverlay:
         recomb = pd.DataFrame({"pos": [100, 200], "rate": [10.0, 0.0]})
         render_recombination_overlay(backend, "AX", recomb, start=120, end=180)
         assert backend.line_xy == ([120, 180], [10.0, 10.0])
+
+    def test_unobserved_interval_separates_the_shaded_spans(self):
+        import pandas as pd
+
+        from pylocuszoom.backends.composition import render_recombination_overlay
+
+        backend = _RecordingSecondaryBackend()
+        recomb = pd.DataFrame(
+            {"pos": [100, 200, 300, 400], "rate": [1.0, None, 2.0, 0.0]}
+        )
+        render_recombination_overlay(backend, "AX", recomb, start=150, end=350)
+
+        assert backend.shaded_spans == [
+            ([150, 200], [1.0, 1.0]),
+            ([300, 350], [2.0, 2.0]),
+        ]
 
 
 class TestRecombinationSteps:

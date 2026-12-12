@@ -195,13 +195,13 @@ One validation engine, driven declaratively. `validation.py` holds the rule voca
 
 | ID | Component | Description | File |
 |----|-----------|-------------|-----------|
-| 2a | ColumnSpec | Frozen per-family validation contract (required, numeric, not-null, ranges, p-value, ordering) | [validation.py](../src/pylocuszoom/validation.py) |
+| 2a | ColumnSpec | Frozen per-family validation contract (required, numeric, finite, whole, not-null, ranges, p-value, ordering) | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | RangeRule | One numeric-range constraint inside a `ColumnSpec` | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | check | Runs a `ColumnSpec` against a DataFrame in fixed rule order | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | resolve_column | Resolves a column the caller named, raising if the frame lacks it; only the canonical `rs`, `cs` and `category` defaults may be absent | [validation.py](../src/pylocuszoom/validation.py) |
 | 2b | Canonical | The column names every loader emits and every plotter defaults to | [schemas.py](../src/pylocuszoom/schemas.py) |
-| 2b | gwas_load_spec, GENES_LOAD, EQTL_LOAD, FINEMAPPING_LOAD | The strict contracts the loaders apply | [schemas.py](../src/pylocuszoom/schemas.py) |
-| 2b | gwas_plot_spec, genomewide_position_spec, GENES_PLOT, EXONS_PLOT, eqtl_plot_spec, finemapping_plot_spec | The plot-time contracts for the regional and genome-wide frames | [schemas.py](../src/pylocuszoom/schemas.py) |
+| 2b | gwas_load_spec, GENES_LOAD, BED_LOAD, EQTL_LOAD, FINEMAPPING_LOAD | The strict contracts the loaders apply | [schemas.py](../src/pylocuszoom/schemas.py) |
+| 2b | gwas_plot_spec, genomewide_coordinate_spec, GENES_PLOT, EXONS_PLOT, RECOMBINATION_PLOT, eqtl_plot_spec, finemapping_plot_spec | The plot-time contracts for the regional and genome-wide frames | [schemas.py](../src/pylocuszoom/schemas.py) |
 | 2b | phewas_plot_spec, forest_plot_spec, coloc_plot_spec | The plot-time contracts for the statistical families | [schemas.py](../src/pylocuszoom/schemas.py) |
 | 2b | P_VALUE_POLICY | Per family: whether zero is a valid p-value, and whether an invalid one drops its row or raises | [_data.py](../src/pylocuszoom/_data.py) |
 | 2c | ColumnConfig, DisplayConfig, LDConfig, LiftoverConfig, PanelInputs, EqtlInput, FinemappingInput, LDHeatmapInput, ColocConfig | The values `plot()`, `plot_stacked()` and `plot_coloc()` take; each option is declared once, on the model that owns it | [config.py](../src/pylocuszoom/config.py) |
@@ -241,7 +241,7 @@ Data transformation between validated input and backend-ready primitives.
 | 3h | gene cache | Atomic gene/exon archive cache shared by both gene sources | [_gene_cache.py](../src/pylocuszoom/_gene_cache.py) |
 | 3j | AssociationInput | Validates a caller's GWAS frame, selects the region's rows and resolves the lead (`prepare`) | [panels/association.py](../src/pylocuszoom/panels/association.py) |
 | 3j | enrich_with_ld | Calls PLINK for lead-SNP R² and assigns values by SNP ID while preserving selected rows | [_ld_enrichment.py](../src/pylocuszoom/_ld_enrichment.py) |
-| 3j | prepare_pvalue_data | Shared p-value intake: numeric conversion, filtering, zero-value mode, finite `-log10` | [_data.py](../src/pylocuszoom/_data.py) |
+| 3j | prepare_pvalue_data, absolute_positions | P-value filtering and transformation, and one-based coordinate checks for colocalization joins | [_data.py](../src/pylocuszoom/_data.py) |
 | 3j | prepare_eqtl_for_plotting | eQTL panel prep | [eqtl.py](../src/pylocuszoom/eqtl.py) |
 | 3j | calculate_colocalization_overlap | Significant coordinate overlap on chromosome and absolute position | [eqtl.py](../src/pylocuszoom/eqtl.py) |
 | 3j | prepare_ld_matrix | Shared square-matrix and SNP-id validation for standalone and regional LD heatmaps | [_ld_matrix.py](../src/pylocuszoom/_ld_matrix.py) |

@@ -270,6 +270,20 @@ class TestCalculateColocalizationOverlap:
         )
         assert len(result) == 1
 
+    @pytest.mark.parametrize("invalid", [-1.0, 0.0, 1.01, float("nan"), 1e-8 + 1j])
+    def test_overlap_rejects_invalid_p_values_in_either_source(self, invalid):
+        valid = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [1e-8]})
+        bad = valid.assign(p_value=invalid)
+        for gwas, eqtl in [(bad, valid), (valid, bad)]:
+            with pytest.raises(EQTLValidationError, match="p_value"):
+                calculate_colocalization_overlap(gwas, eqtl)
+
+    @pytest.mark.parametrize("threshold", [-1.0, 0.0, 1.01, float("nan")])
+    def test_overlap_rejects_invalid_p_value_threshold(self, threshold):
+        frame = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [1e-8]})
+        with pytest.raises(EQTLValidationError, match="p_threshold"):
+            calculate_colocalization_overlap(frame, frame, p_threshold=threshold)
+
 
 class TestPrepareEqtlForPlotting:
     """Tests for prepare_eqtl_for_plotting function."""

@@ -42,8 +42,9 @@ class HeatmapPanel:
         """Map heatmap SNP ids to positions through the selected association frame.
 
         Raises:
-            ValidationError: If the source frame has no SNP id column, or no
-                heatmap SNP falls inside the region.
+            ValidationError: If the source frame has no SNP id column, a
+                requested SNP has multiple positions, or no heatmap SNP
+                falls inside the region.
         """
         matrix, snp_ids = prepare_ld_matrix(ld_matrix, snp_ids)
         df = source.data
@@ -54,7 +55,17 @@ class HeatmapPanel:
                 f"'{source.columns.rs_col}' not in GWAS data"
             )
 
-        snp_to_pos = dict(zip(df[rs_col], df[pos_col]))
+        requested = df.loc[df[rs_col].isin(snp_ids)]
+        position_counts = requested.groupby(rs_col, sort=False, observed=True)[
+            pos_col
+        ].nunique()
+        ambiguous = position_counts[position_counts > 1]
+        if not ambiguous.empty:
+            raise ValidationError(
+                "Regional heatmap SNP ID has multiple genomic positions: "
+                f"{ambiguous.index[0]!r}"
+            )
+        snp_to_pos = dict(zip(requested[rs_col], requested[pos_col]))
         kept = [
             (i, snp_id, int(snp_to_pos[snp_id]))
             for i, snp_id in enumerate(snp_ids)

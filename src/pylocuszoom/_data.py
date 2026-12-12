@@ -55,6 +55,41 @@ P_VALUE_POLICY: Mapping[PValueFamily, PValuePolicy] = MappingProxyType(
 )
 
 
+def absolute_positions(
+    values: pd.Series,
+    column: str,
+    *,
+    error_class: Type[ValidationError] = ValidationError,
+) -> pd.Series:
+    """Normalize a join key to finite, positive, one-based integer positions.
+
+    Args:
+        values: The position column, which may carry numeric strings.
+        column: Its name, for the error message.
+        error_class: Exception raised for an invalid position.
+
+    Returns:
+        Positions represented as signed 64-bit integers.
+
+    Raises:
+        ValidationError: If any value cannot represent an absolute position.
+    """
+    positions = pd.to_numeric(values, errors="coerce")
+    if (
+        values.map(lambda value: isinstance(value, (bool, np.bool_))).any()
+        or pd.api.types.is_complex_dtype(positions)
+        or positions.isna().any()
+        or not np.isfinite(positions).all()
+        or not positions.between(1, 2**63, inclusive="left").all()
+        or positions.mod(1).ne(0).any()
+    ):
+        raise error_class(
+            f"Absolute positions in {column!r} must be finite positive integers "
+            "below 2**63"
+        )
+    return positions.astype("int64")
+
+
 def pvalue_faults(values: pd.Series, column: str, *, allow_zero: bool) -> List[str]:
     """Describe every p-value in ``values`` outside the policy's domain.
 
@@ -68,6 +103,8 @@ def pvalue_faults(values: pd.Series, column: str, *, allow_zero: bool) -> List[s
         domain), empty when every value is valid.
     """
     numeric = pd.to_numeric(values, errors="coerce")
+    if pd.api.types.is_complex_dtype(numeric):
+        return [f"Column '{column}' must contain real p-values"]
     below = numeric < 0 if allow_zero else numeric <= 0
     counts = (
         (int(values.isna().sum()), f"Column '{column}' has {{}} null values"),

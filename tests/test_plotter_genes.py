@@ -43,6 +43,21 @@ class TestSuppliedExons:
 class TestAutoGenes:
     """Tests for automatic gene fetching from Ensembl."""
 
+    def test_automatic_genes_requires_a_source(self, small_regional_gwas_df):
+        plotter = LocusZoomPlotter(species=None)
+        with (
+            patch("pylocuszoom.plotter.get_genes_for_build") as fetch,
+            pytest.raises(ValidationError, match="species.*genes"),
+        ):
+            plotter.plot(
+                small_regional_gwas_df,
+                chrom=1,
+                start=1_000_000,
+                end=2_000_000,
+                display=DisplayConfig(auto_genes=True, show_recombination=False),
+            )
+        fetch.assert_not_called()
+
     @pytest.fixture
     def two_gene_track_df(self):
         """Sample gene DataFrame for testing."""

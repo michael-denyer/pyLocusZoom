@@ -12,6 +12,7 @@ CSV pairs are misses because they cannot prove both frames belong together.
 
 import hashlib
 import io
+import re
 from pathlib import Path
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 from zlib import error as ZlibError
@@ -28,6 +29,9 @@ from .utils import _platform_cache_base, normalize_chrom
 # Ensembl/UCSC queries cover at most 5 Mb (~tens to hundreds of KB of CSV), so
 # anything larger indicates a corrupted or crafted archive (zip bomb).
 _MAX_CACHE_MEMBER_BYTES = 100 * 1024 * 1024
+_CACHE_ENTRY_NAME = re.compile(
+    r"annotations_[0-9a-f]{16}\.zip|(?:genes|exons)_[0-9a-f]{16}\.csv"
+)
 
 
 class _OversizedCacheMemberError(Exception):
@@ -215,22 +219,29 @@ def clear_cache(cache_dir: Path, species: str | None = None) -> int:
     Returns:
         Number of files deleted.
     """
-    if not cache_dir.exists():
+    if not cache_dir.is_dir():
         return 0
 
     if species is not None:
-        search_dirs = [safe_species_dir(cache_dir, species)]
+        directory = cache_dir.resolve() / species
+        if directory != safe_species_dir(cache_dir, species):
+            return 0
+        search_dirs = [directory]
     else:
-        search_dirs = [d for d in cache_dir.iterdir() if d.is_dir()]
+        search_dirs = cache_dir.iterdir()
 
     deleted = 0
     for directory in search_dirs:
-        if not directory.exists():
+        if directory.is_symlink() or not directory.is_dir():
             continue
-        for cache_file in (
-            *directory.glob("*.csv"),
-            *directory.glob("annotations_*.zip"),
-        ):
+        entries = [
+            path
+            for path in directory.glob("*")
+            if _CACHE_ENTRY_NAME.fullmatch(path.name)
+            and not path.is_symlink()
+            and path.is_file()
+        ]
+        for cache_file in entries:
             try:
                 cache_file.unlink()
                 deleted += 1

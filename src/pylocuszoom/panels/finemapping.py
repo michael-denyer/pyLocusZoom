@@ -11,7 +11,11 @@ from ..backends.hover import HoverConfig, HoverDataBuilder
 from ..colors import NO_DATA_COLOR, PIP_LINE_COLOR, get_credible_set_color
 from ..config import RegionConfig
 from ..exceptions import FinemappingValidationError
-from ..finemapping import get_credible_sets, prepare_finemapping_for_plotting
+from ..finemapping import (
+    _assigned_credible_sets,
+    _normalize_credible_set_ids,
+    prepare_finemapping_for_plotting,
+)
 from ..schemas import Canonical
 from ..validation import resolve_column
 
@@ -45,7 +49,8 @@ class FinemappingPanel:
 
         Raises:
             FinemappingValidationError: If ``cs_col`` names a column the frame
-                lacks, other than the canonical ``"cs"``, which may be absent.
+                lacks, other than the canonical ``"cs"``, which may be absent,
+                or a credible-set assignment is not a whole number.
         """
         data = prepare_finemapping_for_plotting(
             df,
@@ -64,13 +69,17 @@ class FinemappingPanel:
             error_class=FinemappingValidationError,
         )
         extra_cols = {"pip": "PIP"}
+        credible_sets = []
         if resolved:
+            ids = _normalize_credible_set_ids(data[resolved])
+            credible_sets = _assigned_credible_sets(ids)
+            data[resolved] = ids.fillna(0).astype("int64")
             extra_cols[resolved] = "Credible Set"
         return cls(
             data=data,
             height=1.5,
             cs_col=resolved,
-            credible_sets=get_credible_sets(data, resolved) if resolved else [],
+            credible_sets=credible_sets,
             hover=HoverConfig(pos_col="pos", extra_cols=extra_cols),
         )
 

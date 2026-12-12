@@ -7,7 +7,11 @@ import pytest
 
 from pylocuszoom import ValidationError
 from pylocuszoom.backends import BUILTIN_BACKENDS
-from pylocuszoom.colors import LEAD_SNP_HIGHLIGHT_COLOR, SECONDARY_HIGHLIGHT_COLOR
+from pylocuszoom.colors import (
+    LD_NA_COLOR,
+    LEAD_SNP_HIGHLIGHT_COLOR,
+    SECONDARY_HIGHLIGHT_COLOR,
+)
 from pylocuszoom.ld_heatmap_plotter import LDHeatmapPlotter
 from tests.conftest import FIGURE_TYPES
 from tests.figure_probes import PROBES
@@ -53,21 +57,6 @@ def sample_ld_matrix():
         ]
     )
     return pd.DataFrame(values, index=snp_ids, columns=snp_ids)
-
-
-@pytest.fixture
-def matrix_with_nan():
-    """Create LD matrix with missing values."""
-    values = np.array(
-        [
-            [1.0, 0.8, np.nan],
-            [0.8, 1.0, 0.5],
-            [np.nan, 0.5, 1.0],
-        ]
-    )
-    return pd.DataFrame(
-        values, index=["rs1", "rs2", "rs3"], columns=["rs1", "rs2", "rs3"]
-    )
 
 
 @pytest.fixture
@@ -278,10 +267,13 @@ class TestLDHeatmapBackends:
         assert isinstance(fig, FIGURE_TYPES[backend])
 
     @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
-    def test_nan_values_do_not_raise(self, backend, matrix_with_nan):
-        """Each backend renders a matrix containing NaN."""
-        plotter = LDHeatmapPlotter(backend=backend)
-        plotter.plot_ld_heatmap(matrix_with_nan)
+    def test_missing_ld_is_grey_and_distinct_from_masked_and_zero(self, backend):
+        values = np.array([[1.0, np.nan, 0.0], [np.nan, 1.0, 0.5], [0.0, 0.5, 1.0]])
+        fig = LDHeatmapPlotter(backend=backend).plot_ld_heatmap(values)
+        cell_color = PROBES[backend].heatmap_cell_color
+        assert cell_color(fig, row=1, col=0) == LD_NA_COLOR.lower()
+        assert cell_color(fig, row=0, col=1) is None
+        assert cell_color(fig, row=2, col=0) == "#ffffff"
 
 
 class TestLDHeatmapEdgeCases:
@@ -305,8 +297,7 @@ class TestLDHeatmapEdgeCases:
         np.testing.assert_array_equal(drawn_cells(fig), np.array([[1.0]]))
         assert tick_labels(fig) == (["rs1"], ["rs1"])
 
-    def test_all_nan_matrix_draws_no_values(self):
-        """Assert an all-NaN matrix leaves every drawn cell missing."""
+    def test_all_nan_matrix_colors_the_entire_lower_triangle_grey(self):
         plotter = LDHeatmapPlotter()
         values = np.array(
             [
@@ -318,7 +309,10 @@ class TestLDHeatmapEdgeCases:
 
         fig = plotter.plot_ld_heatmap(matrix)
 
-        assert np.isnan(drawn_cells(fig)).all()
+        cell_color = PROBES["matplotlib"].heatmap_cell_color
+        assert [cell_color(fig, row, col) for row, col in [(0, 0), (1, 0), (1, 1)]] == [
+            LD_NA_COLOR.lower()
+        ] * 3
 
     def test_diagonal_only_values(self):
         """Assert an identity matrix draws ones on the diagonal and zeros below."""

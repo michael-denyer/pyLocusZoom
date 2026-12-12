@@ -9,6 +9,7 @@ tightening the plot tier would reject input that plots correctly today.
 """
 
 from dataclasses import replace
+from sys import float_info
 from typing import Optional
 
 from .exceptions import (
@@ -74,8 +75,8 @@ def gwas_plot_spec(
     )
 
 
-def genomewide_position_spec(pos_col: str = Canonical.POS) -> ColumnSpec:
-    """Return the position contract for the rows a genome-wide plot draws.
+def genomewide_coordinate_spec(pos_col: str, chrom_col: str) -> ColumnSpec:
+    """Return the coordinate contract for the rows a genome-wide plot draws.
 
     Stricter than the rest of the plot tier because the genome axis adds each
     position to its chromosome's offset: a position below 1 can land on or
@@ -83,12 +84,13 @@ def genomewide_position_spec(pos_col: str = Canonical.POS) -> ColumnSpec:
 
     Args:
         pos_col: Column name for position.
+        chrom_col: Column name for chromosome.
     """
     return ColumnSpec(
         name="gwas_df",
-        required=(pos_col,),
+        required=(pos_col, chrom_col),
         numeric=(pos_col,),
-        not_null=(pos_col,),
+        not_null=(pos_col, chrom_col),
         ranges=(RangeRule(pos_col, min_val=1),),
     )
 
@@ -129,6 +131,8 @@ GENES_LOAD = ColumnSpec(
     error_class=LoaderValidationError,
 )
 
+BED_LOAD = replace(GENES_LOAD, name="BED", whole=("start", "end"))
+
 # A row with end < start is rejected, not swapped: the gene row layout and the
 # band drawing read it differently, and it signals a wrong column mapping.
 GENES_PLOT = ColumnSpec(
@@ -138,6 +142,22 @@ GENES_PLOT = ColumnSpec(
 )
 
 EXONS_PLOT = replace(GENES_PLOT, name="exons_df")
+
+# Leave two orders of magnitude for axis padding and tick generation beyond the
+# data range. A finite axis limit alone does not guarantee finite tick values.
+_MAX_RECOMBINATION_RATE = float_info.max / 100
+
+RECOMBINATION_PLOT = ColumnSpec(
+    name="recomb_df",
+    required=(Canonical.POS, "rate"),
+    finite=(Canonical.POS, "rate"),
+    not_null=(Canonical.POS,),
+    ranges=(
+        RangeRule(
+            "rate", min_val=-_MAX_RECOMBINATION_RATE, max_val=_MAX_RECOMBINATION_RATE
+        ),
+    ),
+)
 
 EQTL_LOAD = ColumnSpec(
     name="eQTL",

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from ._http import stream_file
@@ -383,17 +384,23 @@ def load_recombination_map(
         chrom: Chromosome number (1-38 for canine, 1-18 for feline) or 'X'.
         species: Species name, alias or record, or None for a caller
             supplying its own maps.
-        data_dir: Directory containing recombination maps.
+        data_dir: Directory containing caller-supplied maps. None uses the
+            managed map directory for a species with a built-in source.
 
     Returns:
-        DataFrame with columns: pos, rate, cM.
+        DataFrame with pos and rate columns and cM when available. A missing
+        rate leaves the interval following its position undefined.
 
     Raises:
-        RecombinationMapNotFound: If the map file is not there.
+        RecombinationMapNotFound: If the map file is missing or the species
+            has no built-in map source and no directory was supplied.
         DataDownloadError: If the file cannot be read or lacks pos/rate columns.
         ValidationError: If the species is not one this package knows.
     """
     record = resolve_species(species)
+    key = record.key if record else None
+    if data_dir is None and key not in RECOMB_SOURCES:
+        raise RecombinationMapNotFound(_own_maps_message(key))
     data_path = _resolve_map_dir(data_dir)
     chrom_str = str(chrom).replace("chr", "")
     if (
@@ -420,12 +427,10 @@ def load_recombination_map(
         )
 
     if not map_file.exists():
-        key = record.key if record else None
         remedy = (
             f"Run ensure_recomb_maps(species={key!r}) first to download them."
             if key in RECOMB_SOURCES
-            else f"There are no built-in recombination maps for {key!r}; "
-            f"pass data_dir pointing at your own chr{{N}}_recomb.tsv files."
+            else _own_maps_message(key)
         )
         raise RecombinationMapNotFound(
             f"Recombination map not found: {map_file}\n{remedy}"
@@ -453,16 +458,24 @@ def load_recombination_map(
         if col not in df.columns:
             continue
         original = df[col]
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-        dropped = original[df[col].isna() & original.notna()]
-        if not dropped.empty:
+        numeric = pd.to_numeric(original, errors="coerce")
+        df[col] = numeric.where(np.isfinite(numeric))
+        invalid = original[df[col].isna() & original.notna()]
+        if not invalid.empty:
             logger.warning(
-                f"Recombination map chr{chrom_str}: {len(dropped)} non-numeric "
-                f"values in '{col}' column dropped. "
-                f"Sample values: {dropped.head(3).tolist()}"
+                f"Recombination map chr{chrom_str}: {len(invalid)} non-numeric "
+                f"or non-finite values in '{col}' column treated as missing. "
+                f"Sample values: {invalid.head(3).tolist()}"
             )
 
-    return df.dropna(subset=["pos", "rate"])
+    return df.dropna(subset=["pos"])
+
+
+def _own_maps_message(key: str | None) -> str:
+    return (
+        f"There are no built-in recombination maps for {key!r}; "
+        "pass data_dir pointing at your own chr{N}_recomb.tsv files."
+    )
 
 
 def get_recombination_rate_for_region(
@@ -499,7 +512,7 @@ def get_recombination_rate_for_region(
     Returns:
         DataFrame with pos and rate columns for the region, plus the last row
         at or before its start and the first row at or after its end, so the
-        rate is known at both region edges.
+        interval at each edge can be drawn when its rate is present.
 
     Raises:
         RecombinationMapNotFound: If the species has no built-in maps and no
@@ -521,9 +534,7 @@ def get_recombination_rate_for_region(
     map_dir = ensure_recomb_maps(species=record, data_dir=data_dir)
     if map_dir is None:
         raise RecombinationMapNotFound(
-            f"There are no built-in recombination maps for "
-            f"{record.key if record else None!r}; pass data_dir pointing at "
-            "your own chr{N}_recomb.tsv files."
+            _own_maps_message(record.key if record else None)
         )
     source = RECOMB_SOURCES[record.key] if data_dir is None and lifter is None else None
     target = resolve_build(genome_build)
@@ -554,25 +565,22 @@ def get_recombination_rate_for_region(
                 f"Liftover mapped none of the {len(df)} positions in the "
                 f"chr{chrom} recombination map: {describe_drops(lift, chrom)}"
             )
-        df = lift.lifted_df
-        if any(lift.reverse_strand):
-            # In target order a reversed interval takes the source rate of
-            # its right endpoint. Break the line at strand changes and gaps.
-            df = df.assign(reverse=lift.reverse_strand).sort_values(
-                "pos", kind="stable"
-            )
-            source_row = df.index.to_series()
-            step = source_row.shift(-1) - source_row
-            forward = (
-                ~df["reverse"] & ~df["reverse"].shift(-1, fill_value=False) & step.eq(1)
-            )
-            reverse = (
-                df["reverse"] & df["reverse"].shift(-1, fill_value=False) & step.eq(-1)
-            )
-            rates = df["rate"]
-            df["rate"] = rates.where(forward | step.isna()).mask(
-                reverse, rates.shift(-1)
-            )
+        # A target interval is known only when consecutive source boundaries
+        # stay adjacent on the same strand. For inversions the source rate
+        # comes from the right endpoint in target order.
+        df = lift.lifted_df.assign(reverse=lift.reverse_strand).sort_values(
+            "pos", kind="stable"
+        )
+        source_row = df.index.to_series()
+        step = source_row.shift(-1) - source_row
+        forward = (
+            ~df["reverse"] & ~df["reverse"].shift(-1, fill_value=False) & step.eq(1)
+        )
+        reverse = (
+            df["reverse"] & df["reverse"].shift(-1, fill_value=False) & step.eq(-1)
+        )
+        rates = df["rate"]
+        df["rate"] = rates.where(forward | step.isna()).mask(reverse, rates.shift(-1))
 
     return map_rows_covering(df, start, end)[["pos", "rate"]].reset_index(drop=True)
 

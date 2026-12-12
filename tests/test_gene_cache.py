@@ -99,6 +99,52 @@ def test_legacy_pairs_are_not_reused_but_can_be_cleared(tmp_path):
     assert list(species.iterdir()) == []
 
 
+@pytest.mark.parametrize("species", [None, "human"])
+def test_clear_gene_cache_leaves_unrelated_files_and_directories(tmp_path, species):
+    from pylocuszoom import clear_gene_cache
+
+    cache_dir = tmp_path / "cache"
+    human = cache_dir / "human"
+    human.mkdir(parents=True)
+    entry = GeneAnnotations(
+        pd.DataFrame({"name": ["gene"]}), pd.DataFrame({"name": ["exon"]})
+    )
+    save_annotations(entry, cache_dir, "human", "1", 100, 200)
+    preserved = (
+        human / "study.csv",
+        human / "annotations_report.zip",
+        human / "genes_01234567-not-a-key.csv",
+        human / "annotations_0123456789abcdef.zip.part",
+    )
+    for path in preserved:
+        path.write_text("keep")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    external_file = outside / "annotations_0123456789abcdef.zip"
+    external_file.write_text("keep")
+    (cache_dir / "linked").symlink_to(outside, target_is_directory=True)
+
+    assert clear_gene_cache("ensembl", cache_dir, species) == 1
+    assert all(path.read_text() == "keep" for path in preserved)
+    assert external_file.read_text() == "keep"
+    assert load_annotations(cache_dir, "human", "1", 100, 200) is None
+
+
+def test_clear_gene_cache_skips_an_explicit_species_symlink(tmp_path):
+    from pylocuszoom import clear_gene_cache
+
+    other = tmp_path / "other"
+    other.mkdir()
+    entry = other / "genes_01234567890abcde.csv"
+    entry.write_text("name\ngene\n")
+    (tmp_path / "human").symlink_to(other, target_is_directory=True)
+
+    assert clear_gene_cache("ensembl", tmp_path, "human") == 0
+    assert entry.read_text() == "name\ngene\n"
+    assert clear_gene_cache("ensembl", tmp_path, "other") == 1
+    assert not entry.exists()
+
+
 def test_encrypted_cache_member_is_a_miss(tmp_path):
     entry = GeneAnnotations(
         pd.DataFrame({"name": ["gene"]}), pd.DataFrame({"name": ["exon"]})

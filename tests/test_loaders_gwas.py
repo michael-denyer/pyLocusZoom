@@ -92,6 +92,21 @@ class TestPLINKLoader:
         assert df["p_value"].iloc[0] == 0.01
         assert df["rs"].iloc[0] == "rs123"
 
+    @pytest.mark.parametrize("source_column", ["SNP", "ID", "variant_id"])
+    def test_preserves_literal_ids_and_numeric_missing_values(
+        self, tmp_path, source_column
+    ):
+        path = tmp_path / "result.assoc"
+        path.write_text(
+            f"CHR BP {source_column} P BETA\n1 100 0001 0.01 NA\n1 200 NA 0.02 0.2\n"
+        )
+
+        df = load_plink_assoc(path)
+
+        assert df["rs"].tolist() == ["0001", "NA"]
+        assert df["BETA"].isna().tolist() == [True, False]
+        assert df["BETA"].iloc[1] == 0.2
+
 
 class TestREGENIELoader:
     """Tests for REGENIE file loader."""
@@ -172,8 +187,8 @@ class TestSAIGELoader:
 
     @pytest.fixture
     def saige_file_no_spa(self, tmp_path):
-        """Create a SAIGE file with only p.value (no SPA-adjusted)."""
-        content = """CHR\tPOS\tMarkerID\tp.value
+        """Create a SAIGE file with only the unadjusted p.value.NA column."""
+        content = """CHR\tPOS\tMarkerID\tp.value.NA
 1\t1000000\trs123\t0.01
 1\t1001000\trs456\t0.05
 """
@@ -182,16 +197,13 @@ class TestSAIGELoader:
         return filepath
 
     def test_load_saige_prefers_spa_adjusted(self, saige_file):
-        """Test that SAIGE loader prefers p.value.NA (SPA-adjusted) over p.value."""
+        """SAIGE reports the SPA-adjusted result in p.value."""
         df = load_saige(saige_file)
 
         assert "p_value" in df.columns
-        # Should use SPA-adjusted p-values (p.value.NA column)
-        assert df["p_value"].iloc[0] == 0.005  # Not 0.01
-        assert df["p_value"].iloc[2] == pytest.approx(1e-9, rel=0.01)
+        assert df["p_value"].tolist() == [0.01, 0.05, 1e-8]
 
-    def test_load_saige_fallback_to_pvalue(self, saige_file_no_spa):
-        """Test that SAIGE loader falls back to p.value when p.value.NA missing."""
+    def test_load_saige_falls_back_to_unadjusted_pvalue(self, saige_file_no_spa):
         df = load_saige(saige_file_no_spa)
 
         assert "p_value" in df.columns

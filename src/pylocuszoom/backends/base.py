@@ -625,7 +625,8 @@ class PlotBackend(Protocol):
 
         Args:
             ax: Axes or panel to plot on.
-            data: 2D array of values, masked or NaN where missing.
+            data: 2D array of values. Masked cells are blank, and unmasked NaNs
+                are drawn in grey.
             x_coords: X coordinates for cell positions.
             y_coords: Y coordinates for cell positions.
             cmap_colors: Color gradient endpoints [start_color, end_color].

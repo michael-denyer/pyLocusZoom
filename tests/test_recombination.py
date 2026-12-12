@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pandas as pd
 import pytest
 
 from pylocuszoom._liftover import InMemoryLifter
@@ -69,6 +70,24 @@ class TestLoadRecombinationMap:
         with pytest.raises(FileNotFoundError, match="no built-in recombination maps"):
             load_recombination_map(1, species="feline", data_dir=str(tmp_path))
 
+    @pytest.mark.parametrize("species", ["human", "feline", None])
+    def test_managed_canine_cache_is_unavailable_to_other_species(
+        self, cache_home, species
+    ):
+        maps = cache_home / "recombination_maps"
+        maps.mkdir(parents=True)
+        (maps / "chr1_recomb.tsv").write_text("pos\trate\n100\t123\n200\t0\n")
+
+        assert load_recombination_map(1, species="dog").at[0, "rate"] == 123
+        with pytest.raises(
+            RecombinationMapNotFound, match="no built-in recombination maps"
+        ):
+            load_recombination_map(1, species=species)
+        assert (
+            load_recombination_map(1, species=species, data_dir=maps).at[0, "rate"]
+            == 123
+        )
+
     def test_loads_valid_map_file(self, tmp_path):
         """Should load and parse valid recombination map file."""
         # Create test file
@@ -105,7 +124,7 @@ class TestLoadRecombinationMap:
         assert len(result) == 1
         assert result["pos"].iloc[0] == 1000
         assert any(
-            "non-numeric values" in record and "chr1" in record
+            "non-numeric or non-finite values" in record and "chr1" in record
             for record in warning_records
         )
 
@@ -379,7 +398,49 @@ def test_a_lifted_map_is_sorted_by_its_new_positions(tmp_path):
     )
 
     assert frame["pos"].tolist() == [1_000, 5_000]
-    assert frame["rate"].tolist() == [0.6, 0.5]
+    assert pd.isna(frame["rate"].iloc[0])
+    assert frame["rate"].iloc[1] == 0.5
+
+
+def test_forward_liftover_does_not_bridge_a_dropped_boundary(tmp_path):
+    (tmp_path / "chr1_recomb.tsv").write_text(
+        "pos\trate\n100\t2\n200\t7\n300\t9\n400\t0\n"
+    )
+    lifter = InMemoryLifter({("chr1", 99): 199, ("chr1", 299): 399, ("chr1", 399): 499})
+
+    frame = get_recombination_rate_for_region(
+        1, 250, 450, data_dir=tmp_path, lifter=lifter
+    )
+
+    assert frame["pos"].tolist() == [200, 400, 500]
+    assert pd.isna(frame["rate"].iloc[0])
+    assert frame["rate"].iloc[1] == 9
+
+
+@pytest.mark.parametrize("managed", [False, True])
+@pytest.mark.parametrize("lift", [False, True])
+def test_map_file_keeps_the_boundary_of_a_missing_rate(
+    cache_home, tmp_path, managed, lift
+):
+    content = "pos\trate\n100\t2\n200\tNA\n300\t0\n"
+    if managed:
+        write_canine_map_set(cache_home / "recombination_maps", content)
+        data_dir = None
+    else:
+        (tmp_path / "chr1_recomb.tsv").write_text(content)
+        data_dir = tmp_path
+
+    lifter = (
+        InMemoryLifter({("chr1", pos - 1): pos - 1 for pos in (100, 200, 300)})
+        if lift
+        else None
+    )
+    frame = get_recombination_rate_for_region(
+        1, 125, 275, data_dir=data_dir, lifter=lifter
+    )
+    assert frame["pos"].tolist() == [100, 200, 300]
+    assert frame["rate"].iloc[0] == 2
+    assert pd.isna(frame["rate"].iloc[1])
 
 
 @pytest.mark.parametrize(
