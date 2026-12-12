@@ -31,7 +31,6 @@ from ..colors import (
     LDBin,
     get_credible_set_color,
 )
-from ..schemas import RECOMBINATION_RATE_HEADROOM
 
 if TYPE_CHECKING:
     import numpy as np
@@ -226,9 +225,7 @@ def render_recombination_overlay(
         alpha=0.8,
     )
     max_rate = region["rate"].max()
-    backend.set_secondary_ylim(
-        secondary, 0, max(max_rate * RECOMBINATION_RATE_HEADROOM, 10)
-    )
+    backend.set_secondary_ylim(secondary, 0, max(max_rate * 1.3, 10))
     backend.set_secondary_ylabel(
         secondary, "Recombination rate (cM/Mb)", color="black", fontsize=9
     )

@@ -32,6 +32,8 @@ class TestLocusZoomPlotterRecombination:
             ({"pos": [1_000_000, 2_000_000], "rate": [float("inf"), 0]}, "rate"),
             ({"pos": [1_000_000, 2_000_000], "rate": [float("-inf"), 0]}, "rate"),
             ({"pos": [1_000_000, 2_000_000], "rate": [1 + 2j, 0]}, "rate"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [1e308, 0]}, "rate"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [-1e308, 0]}, "rate"),
             ({"pos": [1_000_000, 2_000_000], "rate": [float_info.max, 0]}, "rate"),
         ],
     )
@@ -44,6 +46,22 @@ class TestLocusZoomPlotterRecombination:
                 end=2_000_000,
                 panels=PanelInputs(recomb_df=pd.DataFrame(data)),
             )
+
+    @pytest.mark.filterwarnings("error::RuntimeWarning")
+    def test_map_at_maximum_supported_rate_draws(self, tiny_regional_gwas_df):
+        max_rate = float_info.max / 100
+        data = pd.DataFrame({"pos": [1_000_000, 2_000_000], "rate": [max_rate, 0]})
+        fig = LocusZoomPlotter(species=None).plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            panels=PanelInputs(recomb_df=data),
+        )
+
+        fig.canvas.draw()
+
+        assert fig.axes[1].get_ylim()[1] > max_rate
 
     @pytest.mark.parametrize("column", ["pos", "rate"])
     def test_supplied_map_rejects_duplicate_column_names(
