@@ -130,6 +130,8 @@ GENES_LOAD = ColumnSpec(
     error_class=LoaderValidationError,
 )
 
+BED_LOAD = replace(GENES_LOAD, name="BED", whole=("start", "end"))
+
 # A row with end < start is rejected, not swapped: the gene row layout and the
 # band drawing read it differently, and it signals a wrong column mapping.
 GENES_PLOT = ColumnSpec(
@@ -143,7 +145,8 @@ EXONS_PLOT = replace(GENES_PLOT, name="exons_df")
 RECOMBINATION_PLOT = ColumnSpec(
     name="recomb_df",
     required=(Canonical.POS, "rate"),
-    numeric=(Canonical.POS, "rate"),
+    finite=(Canonical.POS, "rate"),
+    not_null=(Canonical.POS,),
 )
 
 EQTL_LOAD = ColumnSpec(

@@ -177,24 +177,27 @@ class Rewriter(cst.CSTTransformer):
         return call.with_changes(args=kept)
 
 
-def _import_preamble_end(module: cst.Module) -> int:
+def _import_preamble_end(module: cst.Module) -> tuple[int, int]:
     """Find the insertion point after a docstring and leading imports."""
-    start = int(module.get_docstring() is not None)
-    for index, line in enumerate(module.body[start:], start):
-        if not isinstance(line, cst.SimpleStatementLine) or not all(
-            isinstance(stmt, (cst.Import, cst.ImportFrom)) for stmt in line.body
-        ):
-            return index
-    return len(module.body)
+    for index, line in enumerate(module.body):
+        if not isinstance(line, cst.SimpleStatementLine):
+            return index, 0
+        start = int(index == 0 and module.get_docstring() is not None)
+        for offset, stmt in enumerate(line.body[start:], start):
+            if not isinstance(stmt, (cst.Import, cst.ImportFrom)):
+                return index, offset
+    return len(module.body), 0
 
 
-def _leading_pylocuszoom_imports(module: cst.Module, end: int) -> list[cst.ImportAlias]:
+def _leading_pylocuszoom_imports(
+    module: cst.Module, line_index: int, offset: int
+) -> list[cst.ImportAlias]:
     """Find named imports from pylocuszoom before any executable statements."""
     return [
         alias
-        for line in module.body[:end]
+        for index, line in enumerate(module.body[: line_index + 1])
         if isinstance(line, cst.SimpleStatementLine)
-        for stmt in line.body
+        for stmt in (line.body[:offset] if index == line_index else line.body)
         if isinstance(stmt, cst.ImportFrom)
         and not stmt.relative
         and isinstance(stmt.module, cst.Name)
@@ -205,10 +208,10 @@ def _leading_pylocuszoom_imports(module: cst.Module, end: int) -> list[cst.Impor
 
 
 def _add_import(module: cst.Module, names: set) -> cst.Module:
-    end = _import_preamble_end(module)
+    line_index, offset = _import_preamble_end(module)
     present = {
         alias.name.value
-        for alias in _leading_pylocuszoom_imports(module, end)
+        for alias in _leading_pylocuszoom_imports(module, line_index, offset)
         if alias.asname is None or alias.asname.name.value == alias.name.value
     }
     missing = names - present
@@ -218,7 +221,17 @@ def _add_import(module: cst.Module, names: set) -> cst.Module:
         f"from pylocuszoom import {', '.join(sorted(missing))}\n"
     )
     body = list(module.body)
-    body.insert(end, line)
+    if offset:
+        # A semicolon-separated line can contain both a future import and
+        # the call that needs a new import. Insert between the two statements.
+        mixed = body[line_index]
+        assert isinstance(mixed, cst.SimpleStatementLine)
+        assert isinstance(line, cst.SimpleStatementLine)
+        body[line_index] = mixed.with_changes(
+            body=[*mixed.body[:offset], *line.body, *mixed.body[offset:]]
+        )
+    else:
+        body.insert(line_index, line)
     return module.with_changes(body=body)
 
 
@@ -254,7 +267,7 @@ def rewrite_notebook(path: Path) -> None:
         if (
             first_rewritten is None
             and import_cell is None
-            and _leading_pylocuszoom_imports(module, _import_preamble_end(module))
+            and _leading_pylocuszoom_imports(module, *_import_preamble_end(module))
         ):
             import_cell = (cell, module)
         if cell_needed:

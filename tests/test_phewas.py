@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from pylocuszoom import StatsPlotter
+from pylocuszoom import PheWASValidationError, StatsPlotter
 from pylocuszoom.utils import ValidationError
 from tests.figure_probes import INTERACTIVE_BACKENDS, PROBES
 
@@ -141,3 +141,16 @@ def test_phewas_effect_direction_is_relative_to_the_null(
         frame, "rs1", effect_col=column, **options
     )
     assert PROBES[backend].marker_symbols(fig) == {marker, "circle"}
+
+
+@pytest.mark.parametrize(
+    "effect_null",
+    [10**500, -(10**500), float("nan"), float("inf")],
+    ids=["too-large", "too-small", "nan", "infinite"],
+)
+def test_phewas_rejects_unrepresentable_effect_null(effect_null):
+    frame = pd.DataFrame({"phenotype": ["A"], "p_value": [0.1], "beta": [0.5]})
+    with pytest.raises(PheWASValidationError, match="effect_null"):
+        StatsPlotter().plot_phewas(
+            frame, "rs1", effect_col="beta", effect_null=effect_null
+        )

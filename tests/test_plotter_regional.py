@@ -2,7 +2,6 @@
 
 from unittest.mock import patch
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -17,7 +16,7 @@ from pylocuszoom import (
 )
 from pylocuszoom._liftover import InMemoryLifter
 from pylocuszoom.backends.composition import LD_LEGEND_TITLE
-from pylocuszoom.colors import LEAD_SNP_COLOR
+from pylocuszoom.colors import LEAD_SNP_COLOR, NO_DATA_COLOR
 from pylocuszoom.exceptions import ValidationError
 from pylocuszoom.plotter import LocusZoomPlotter
 from tests.figure_probes import PROBES
@@ -28,20 +27,6 @@ DISPLAY = DisplayConfig(show_recombination=False, snp_labels=False)
 def _lead_marker_positions(fig, panel=0):
     """Return the x of every lead-SNP marker drawn on one panel."""
     return PROBES["matplotlib"].marker_x(fig, panel, color=LEAD_SNP_COLOR)
-
-
-def points_and_limit(fig, backend):
-    if backend == "matplotlib":
-        return fig.axes[0].collections[0].get_offsets().tolist(), fig.axes[
-            0
-        ].get_ylim()[1]
-    if backend == "plotly":
-        return list(
-            map(list, zip(fig.data[0].x, fig.data[0].y))
-        ), fig.layout.yaxis.range[1]
-    ax = fig.children[0]
-    data = ax.renderers[0].data_source.data
-    return list(map(list, zip(data["x"], data["y"]))), ax.y_range.end
 
 
 @pytest.mark.parametrize("backend", ["matplotlib", "plotly", "bokeh"])
@@ -64,11 +49,10 @@ def test_region_selects_points_and_scale_before_drawing(backend):
         display=DISPLAY,
         significance_threshold=None,
     )
-    points, maximum = points_and_limit(fig, backend)
-    assert points == [[150, 2.0]]
-    assert maximum == pytest.approx(2.3)
+    probe = PROBES[backend]
+    assert probe.marker_points(fig, color=NO_DATA_COLOR) == [(150, 2.0)]
+    assert probe.y_range(fig)[1] == pytest.approx(2.3)
     pd.testing.assert_frame_equal(frame, original)
-    plt.close("all")
 
 
 @pytest.mark.parametrize("pos_col", ["neglog10p", "ld_bin"])
@@ -85,11 +69,7 @@ def test_derived_columns_preserve_the_configured_position(pos_col):
         ld=LDConfig(ld_col="ld"),
         display=DISPLAY,
     )
-    points = {
-        (x, y)
-        for collection in fig.axes[0].collections
-        for x, y in collection.get_offsets()
-    }
+    points = set(PROBES["matplotlib"].marker_points(fig))
     assert points == {(100, 1), (200, 2)}
 
 
@@ -116,8 +96,9 @@ def test_lead_ranking_keeps_p_values_below_the_display_floor():
     fig = LocusZoomPlotter(species=None).plot(
         frame, chrom=1, start=50, end=250, display=DISPLAY
     )
-    assert _lead_marker_positions(fig) == [200]
-    assert fig.axes[0].collections[-1].get_offsets()[0, 1] == pytest.approx(300)
+    assert PROBES["matplotlib"].marker_points(fig, color=LEAD_SNP_COLOR) == [
+        (200, pytest.approx(300))
+    ]
 
 
 @pytest.mark.parametrize("backend", ["matplotlib", "plotly", "bokeh"])
@@ -126,8 +107,7 @@ def test_regional_scale_leaves_headroom_for_the_significance_line(backend):
     fig = LocusZoomPlotter(species=None, backend=backend).plot(
         frame, chrom=1, start=50, end=250, display=DISPLAY, significance_threshold=1e-8
     )
-    _, maximum = points_and_limit(fig, backend)
-    assert maximum > 8
+    assert PROBES[backend].y_range(fig)[1] > 8
 
 
 def test_ld_lead_comes_from_selected_chromosome():
@@ -169,7 +149,7 @@ def test_stacked_resolves_shared_lead_and_per_panel_override(override, expected)
         ld=LDConfig(lead_pos=150),
         lead_positions=override,
     )
-    assert list(fig.data[-1].x) == [expected]
+    assert PROBES["plotly"].marker_x(fig, color=LEAD_SNP_COLOR) == [expected]
 
 
 @pytest.mark.parametrize("lead", [0, -1])
@@ -188,7 +168,7 @@ def test_duplicate_index_does_not_make_lead_ambiguous():
     fig = LocusZoomPlotter(species=None, backend="plotly").plot(
         frame, chrom=1, start=100, end=200, display=DISPLAY, columns=ColumnConfig()
     )
-    assert list(fig.data[-1].x) == [175]
+    assert PROBES["plotly"].marker_x(fig, color=LEAD_SNP_COLOR) == [175]
 
 
 @pytest.mark.parametrize("lead_positions", [[150]])
@@ -218,14 +198,9 @@ def test_duplicate_positions_use_one_strongest_lead_row(lead_positions):
             lead_positions=lead_positions,
         )
     assert observed_leads == ["strong"]
-    lead_trace = next(
-        trace
-        for trace in fig.data
-        if trace.marker.symbol == "diamond" and trace.x[0] is not None
-    )
-    assert list(lead_trace.x) == [150]
-    assert list(lead_trace.y) == [8.0]
-    assert "strong" in str(lead_trace.customdata)
+    probe = PROBES["plotly"]
+    assert probe.marker_points(fig, color=LEAD_SNP_COLOR) == [(150, 8.0)]
+    assert "strong" in probe.hover_values(fig, color=LEAD_SNP_COLOR)
 
 
 @pytest.mark.parametrize("stacked", [False, True])
@@ -260,15 +235,12 @@ def test_liftover_collision_keeps_the_lead_at_the_requested_source_position(stac
     assert [call.kwargs["lead_snp"] for call in calculate.call_args_list] == (
         ["requested", "collision"] if stacked else ["requested"]
     )
+    probe = PROBES["plotly"]
     leads = [
-        trace
-        for trace in fig.data
-        if trace.marker.symbol == "diamond" and trace.x[0] is not None
+        probe.marker_points(fig, panel, color=LEAD_SNP_COLOR)
+        for panel in range(probe.panel_count(fig))
     ]
-    assert [list(trace.x) for trace in leads] == [[1000]] * (2 if stacked else 1)
-    assert [list(trace.y) for trace in leads] == (
-        [[2.0], [8.0]] if stacked else [[2.0]]
-    )
+    assert leads == ([[(1000, 2.0)], [(1000, 8.0)]] if stacked else [[(1000, 2.0)]])
 
 
 def test_requested_lead_missing_from_region_warns(warning_records):
@@ -281,7 +253,7 @@ def test_requested_lead_missing_from_region_warns(warning_records):
         display=DISPLAY,
         ld=LDConfig(lead_pos=175, ld_reference_file="unused"),
     )
-    assert list(fig.data[0].x) == [150]
+    assert PROBES["plotly"].marker_x(fig, color=NO_DATA_COLOR) == [150]
     assert any("175 not found in region" in message for message in warning_records)
 
 

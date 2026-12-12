@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
+import numpy as np
 import pandas as pd
 
 from ._http import stream_file
@@ -387,7 +388,8 @@ def load_recombination_map(
             managed map directory for a species with a built-in source.
 
     Returns:
-        DataFrame with columns: pos, rate, cM.
+        DataFrame with pos and rate columns and cM when available. A missing
+        rate leaves the interval following its position undefined.
 
     Raises:
         RecombinationMapNotFound: If the map file is missing or the species
@@ -456,16 +458,17 @@ def load_recombination_map(
         if col not in df.columns:
             continue
         original = df[col]
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-        dropped = original[df[col].isna() & original.notna()]
-        if not dropped.empty:
+        numeric = pd.to_numeric(original, errors="coerce")
+        df[col] = numeric.where(np.isfinite(numeric))
+        invalid = original[df[col].isna() & original.notna()]
+        if not invalid.empty:
             logger.warning(
-                f"Recombination map chr{chrom_str}: {len(dropped)} non-numeric "
-                f"values in '{col}' column dropped. "
-                f"Sample values: {dropped.head(3).tolist()}"
+                f"Recombination map chr{chrom_str}: {len(invalid)} non-numeric "
+                f"or non-finite values in '{col}' column treated as missing. "
+                f"Sample values: {invalid.head(3).tolist()}"
             )
 
-    return df.dropna(subset=["pos", "rate"])
+    return df.dropna(subset=["pos"])
 
 
 def _own_maps_message(key: str | None) -> str:
@@ -509,7 +512,7 @@ def get_recombination_rate_for_region(
     Returns:
         DataFrame with pos and rate columns for the region, plus the last row
         at or before its start and the first row at or after its end, so the
-        rate is known at both region edges.
+        interval at each edge can be drawn when its rate is present.
 
     Raises:
         RecombinationMapNotFound: If the species has no built-in maps and no

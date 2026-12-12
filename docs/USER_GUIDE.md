@@ -1185,7 +1185,7 @@ annotations keep their own sizes.
 |-------|------|---------|-------------|
 | `genes_df` | DataFrame | None | Gene annotations for track. |
 | `exons_df` | DataFrame | None | Exon annotations for gene structure; needs `chr`, `start`, `end` and `gene_name`. |
-| `recomb_df` | DataFrame | None | Custom recombination map with numeric `pos` and `rate`. Pass the chromosome's whole map or include the rows that bracket the region. The overlay clips the intervals to the region. |
+| `recomb_df` | DataFrame | None | Custom map with one `pos` column and one `rate` column. Use finite numeric positions and rates. A missing rate leaves a gap. Include the rows that bracket the region or supply the whole chromosome. |
 | `eqtl` | `EqtlInput` | None | The eQTL panel: `data`, `gene` (exact match on a `gene` column), `threshold` in (0, 1] (default `1e-5`), and `chrom_col` (default `"chr"`, `None` for position only). |
 | `finemapping` | `FinemappingInput` | None | The fine-mapping panel: `data` with `pos` and `pip`, `cs_col` (default `"cs"`, which may be absent; another name must exist; `None` for no credible sets), and `chrom_col`. |
 | `ld_heatmap` | `LDHeatmapInput` | None | The LD heatmap panel: `matrix`, `snp_ids` (required; ids must match the GWAS SNP id column, and at least one must fall inside the region, or the call raises), `height` (> 0, default `0.25`) and `metric` (`"r2"` or `"dprime"`). |
@@ -1318,9 +1318,13 @@ eqtl_df = load_eqtl_catalogue("eqtl_results.tsv", gene="TP53")
 ```
 
 **Output columns:** `pos`, `p_value`, `gene`, `effect_size`, and `chr` when supplied.
-GTEx variant IDs provide both chromosome and absolute position. The `gene`
-filter searches both `gene_id` and `gene_name` when both are present. A file carrying
+GTEx variant IDs provide both chromosome and absolute position. A file carrying
 only relative `tss_distance` is rejected because it does not locate a variant.
+The GTEx `gene` filter searches all available identifiers by literal,
+case-insensitive substring. The output keeps an existing `gene` column.
+Otherwise the first available column in the order `gene_id`, `gene_name`,
+`phenotype_id` becomes `gene`. Filtering by symbol can therefore return an
+Ensembl ID in the `gene` column.
 
 `calculate_colocalization_overlap(gwas_df, eqtl_df)` matches canonical chromosome
 and absolute position, without allele harmonization. Custom names use
@@ -1427,11 +1431,12 @@ panel computing LD from a reference fileset needs a lead position. A lead
 position shared by multiple variants selects the strongest p-value at that
 position, with input order breaking ties. Lead selection uses the original
 p-values even when extremely small values share the same plotted height.
-That selected row also defines label
-eligibility; nearby non-lead variants are excluded before ranking labels.
+That row also defines label eligibility. Nearby non-lead variants are excluded
+before ranking labels.
 When you request reference LD, the plot uses the computed values even if the
-frame already has an `R2` column. The caller's frame is unchanged. Regional heatmaps sort SNPs and both
-matrix axes together, and require distinct retained genomic positions.
+frame already has an `R2` column. The caller's frame is unchanged. Regional
+heatmaps sort SNPs and both matrix axes together, and require distinct
+retained genomic positions.
 Each requested SNP identifier must map to at most one position in the region.
 
 Every frame of a genome-wide stack is read through the same `GenomeWideConfig`
@@ -1439,8 +1444,8 @@ column names, and QQ compositions and Miami hover read those same columns. A
 frame in other names, such as GEMMA's own `ps` and `p_wald`, raises until you
 name them. Manhattan, stacked, Manhattan + QQ and Miami plots require a
 non-missing chromosome and a numeric position of 1 or more on every row
-they draw. A null, non-numeric, zero or
-negative position raises `ValidationError`, so shift 0-based coordinates by one
+they draw. A null, non-numeric, zero or negative position raises
+`ValidationError`, so shift 0-based coordinates by one
 first. Rows already dropped for an invalid p-value are not checked.
 Unselected metadata never replaces a configured role. Requested colocalization LD columns
 must exist in their declared source frame. Effect columns are required in their
@@ -1485,7 +1490,7 @@ gwas_df = pd.DataFrame({
 | Column | Type | Required | Description |
 |--------|------|----------|-------------|
 | `pos` | int | Yes | Position (bp). |
-| `rate` | float | Yes | Recombination rate (cM/Mb). |
+| `rate` | float | Yes | Recombination rate (cM/Mb). A missing rate leaves a gap until the next position. |
 
 ### Recombination Map Files
 
@@ -1516,7 +1521,7 @@ chr     pos     rate    cM
 | `chr` | str or int | Yes, unless `FinemappingInput(chrom_col=None)` | Chromosome. |
 | `pos` | int | Yes | Variant position. |
 | `pip` | float | Yes | Posterior inclusion probability (0-1). |
-| `cs` | int | No | Credible set assignment. Zero and missing values indicate unassigned variants. Fractional set identifiers raise `ValidationError`. |
+| `cs` | int | No | Credible set assignment. Zero and missing values indicate unassigned variants. IDs must fit a signed 64-bit integer. |
 
 ### eQTL DataFrame
 

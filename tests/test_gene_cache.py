@@ -130,6 +130,21 @@ def test_clear_gene_cache_leaves_unrelated_files_and_directories(tmp_path, speci
     assert load_annotations(cache_dir, "human", "1", 100, 200) is None
 
 
+def test_clear_gene_cache_skips_an_explicit_species_symlink(tmp_path):
+    from pylocuszoom import clear_gene_cache
+
+    other = tmp_path / "other"
+    other.mkdir()
+    entry = other / "genes_01234567890abcde.csv"
+    entry.write_text("name\ngene\n")
+    (tmp_path / "human").symlink_to(other, target_is_directory=True)
+
+    assert clear_gene_cache("ensembl", tmp_path, "human") == 0
+    assert entry.read_text() == "name\ngene\n"
+    assert clear_gene_cache("ensembl", tmp_path, "other") == 1
+    assert not entry.exists()
+
+
 def test_encrypted_cache_member_is_a_miss(tmp_path):
     entry = GeneAnnotations(
         pd.DataFrame({"name": ["gene"]}), pd.DataFrame({"name": ["exon"]})

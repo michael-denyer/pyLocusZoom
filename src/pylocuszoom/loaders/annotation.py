@@ -15,9 +15,8 @@ from urllib.parse import unquote
 
 import pandas as pd
 
-from ..exceptions import LoaderValidationError
 from ..logging import logger
-from ..schemas import GENES_LOAD
+from ..schemas import BED_LOAD, GENES_LOAD
 from ..utils import normalize_chrom_series
 from ..validation import check
 from ._engine import LoaderSpec, _load_tabular
@@ -140,7 +139,7 @@ _BED_SPEC = LoaderSpec(
     },
     transform=_bed_names,
     clean_chrom=True,
-    schema=GENES_LOAD,
+    schema=BED_LOAD,
 )
 
 
@@ -168,8 +167,6 @@ def load_bed(
         _BED_SPEC, read={**_BED_SPEC.read, "header": 0 if has_header else None}
     )
     df = _load_tabular(filepath, spec)
-    if (df[["start", "end"]] % 1 != 0).any(axis=None):
-        raise LoaderValidationError("BED start and end must be finite whole numbers")
     df = df[df["start"] < df["end"]].copy()
     df["start"] += 1
     return df

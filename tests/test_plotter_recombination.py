@@ -25,6 +25,12 @@ class TestLocusZoomPlotterRecombination:
             ({"pos": [1_000_000, 2_000_000]}, "rate"),
             ({"pos": ["near", "far"], "rate": [1, 0]}, "pos"),
             ({"pos": [1_000_000, 2_000_000], "rate": ["high", "low"]}, "rate"),
+            ({"pos": [1_000_000, float("inf")], "rate": [1, 0]}, "pos"),
+            ({"pos": [1_000_000, pd.NA], "rate": [1, 0]}, "pos"),
+            ({"pos": [1_000_000, 2_000_000 + 1j], "rate": [1, 0]}, "pos"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [float("inf"), 0]}, "rate"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [float("-inf"), 0]}, "rate"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [1 + 2j, 0]}, "rate"),
         ],
     )
     def test_supplied_map_validation(self, tiny_regional_gwas_df, data, column):
@@ -36,6 +42,41 @@ class TestLocusZoomPlotterRecombination:
                 end=2_000_000,
                 panels=PanelInputs(recomb_df=pd.DataFrame(data)),
             )
+
+    @pytest.mark.parametrize("column", ["pos", "rate"])
+    def test_supplied_map_rejects_duplicate_column_names(
+        self, tiny_regional_gwas_df, column
+    ):
+        data = pd.DataFrame(
+            [[1_000_000, 2, 1], [2_000_000, 0, 0]], columns=["pos", "rate", column]
+        )
+        with pytest.raises(
+            ValidationError, match=rf"(?s)recomb_df.*duplicate.*'{column}'"
+        ):
+            LocusZoomPlotter(species=None).plot(
+                tiny_regional_gwas_df,
+                chrom=1,
+                start=1_000_000,
+                end=2_000_000,
+                panels=PanelInputs(recomb_df=data),
+            )
+
+    def test_missing_rate_in_supplied_map_leaves_a_gap(self, tiny_regional_gwas_df):
+        data = pd.DataFrame(
+            {"pos": [1_000_000, 1_500_000, 2_000_000], "rate": [2, pd.NA, 0]}
+        )
+        fig = LocusZoomPlotter(species=None).plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            panels=PanelInputs(recomb_df=data),
+        )
+
+        (line,) = fig.axes[1].get_lines()
+        assert list(line.get_xdata()) == [1_000_000, 1_500_000, 1_500_000, 2_000_000]
+        assert list(line.get_ydata()[:2]) == [2, 2]
+        assert pd.isna(line.get_ydata()[2:]).all()
 
     def test_disabled_overlay_ignores_the_supplied_map(self, tiny_regional_gwas_df):
         fig = LocusZoomPlotter(species=None).plot(

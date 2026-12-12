@@ -9,8 +9,9 @@ import operator
 from dataclasses import dataclass
 from typing import List, Optional, Set, Tuple, Type
 
+import numpy as np
 import pandas as pd
-from pandas.api.types import is_numeric_dtype
+from pandas.api.types import is_bool_dtype, is_complex_dtype, is_numeric_dtype
 
 from ._data import P_VALUE_POLICY, pvalue_faults
 from .exceptions import ValidationError
@@ -57,6 +58,8 @@ class ColumnSpec:
             five offending index labels.
         non_empty: Reject a frame with no rows, before any column rule runs.
         error_class: Exception raised on failure.
+        finite: Columns whose non-null values must be finite real numbers.
+        whole: Columns whose non-null values must be finite whole numbers.
     """
 
     name: str
@@ -68,6 +71,8 @@ class ColumnSpec:
     ordering: Tuple[Tuple[str, str], ...] = ()
     non_empty: bool = False
     error_class: Type[ValidationError] = ValidationError
+    finite: Tuple[str, ...] = ()
+    whole: Tuple[str, ...] = ()
 
 
 def _range_errors(
@@ -148,6 +153,12 @@ def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
     errors: List[str] = []
     non_numeric: Set[str] = set()
 
+    duplicate = df.columns[df.columns.duplicated()].intersection(spec.required)
+    if len(duplicate):
+        raise spec.error_class(
+            f"{spec.name} validation failed: contains duplicate columns {duplicate.tolist()}"
+        )
+
     if spec.non_empty and df.empty:
         errors.append("is empty — no rows to plot")
 
@@ -160,6 +171,24 @@ def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
         if col in df.columns and not is_numeric_dtype(df[col]):
             errors.append(f"Column '{col}' must be numeric, got {df[col].dtype}")
             non_numeric.add(col)
+
+    for col in dict.fromkeys((*spec.finite, *spec.whole)):
+        if col not in df.columns or col in non_numeric:
+            continue
+        values = df[col].dropna().infer_objects()
+        if values.empty:
+            continue
+        dtype = values.dtype
+        if (
+            not is_numeric_dtype(dtype)
+            or is_bool_dtype(dtype)
+            or is_complex_dtype(dtype)
+            or not np.isfinite(values).all()
+        ):
+            errors.append(f"Column '{col}' must contain finite real numbers")
+            non_numeric.add(col)
+        elif col in spec.whole and values.mod(1).ne(0).any():
+            errors.append(f"Column '{col}' must contain whole numbers")
 
     for col in spec.not_null:
         if col in df.columns:

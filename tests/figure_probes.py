@@ -199,9 +199,13 @@ class MatplotlibProbe:
 
     def marker_x(self, fig, panel=0, color=None):
         """Sorted x of every scatter marker on one panel, optionally of one fill."""
+        return [x for x, _ in self.marker_points(fig, panel, color)]
+
+    def marker_points(self, fig, panel=0, color=None):
+        """Sorted (x, y) of scatter markers on a panel, optionally of one fill."""
         from matplotlib.collections import PathCollection
 
-        xs = []
+        points = []
         for c in self.panels(fig)[panel].collections:
             if not isinstance(c, PathCollection):
                 continue
@@ -209,12 +213,12 @@ class MatplotlibProbe:
             fills = [_hex(f) for f in c.get_facecolors()] or [None]
             if len(fills) == 1:
                 fills = fills * len(offsets)
-            xs.extend(
-                float(x)
-                for (x, _), fill in zip(offsets, fills)
+            points.extend(
+                (float(x), float(y))
+                for (x, y), fill in zip(offsets, fills)
                 if color is None or fill == _hex(color)
             )
-        return sorted(xs)
+        return sorted(points)
 
     def point_alphas(self, fig):
         """The alpha of every scatter layer."""
@@ -326,15 +330,23 @@ class PlotlyProbe:
         """Whether any trace carries hover text."""
         return any(getattr(trace, "hovertemplate", None) for trace in fig.data)
 
-    def hover_values(self, fig):
-        """Every value a hover tooltip can show, as strings."""
-        return {
-            str(value)
-            for trace in fig.data
-            if getattr(trace, "customdata", None) is not None
-            for row in trace.customdata
-            for value in row
-        }
+    def hover_values(self, fig, *, color=None):
+        """Tooltip values as strings, optionally limited to markers of one fill."""
+        values = set()
+        for trace in fig.data:
+            rows = getattr(trace, "customdata", None)
+            if rows is None:
+                continue
+            if color is not None:
+                if trace.type != "scatter" or trace.x is None:
+                    continue
+                rows = [
+                    row
+                    for row, fill in zip(rows, self._marker_fills(trace))
+                    if _hex(fill) == _hex(color)
+                ]
+            values.update(str(value) for row in rows for value in row)
+        return values
 
     def hover_fields(self, fig, panel=0):
         """The distinct tooltip layouts of one panel's traces."""
@@ -467,22 +479,30 @@ class PlotlyProbe:
 
     def marker_x(self, fig, panel=0, color=None):
         """Sorted x of every scatter marker on one panel, optionally of one fill."""
+        return [x for x, _ in self.marker_points(fig, panel, color)]
+
+    @staticmethod
+    def _marker_fills(trace):
+        fills = trace.marker.color
+        if fills is None or isinstance(fills, str):
+            return [fills] * len(trace.x)
+        return fills
+
+    def marker_points(self, fig, panel=0, color=None):
+        """Sorted (x, y) of scatter markers on a panel, optionally of one fill."""
         xref = self._xref(fig, panel)
-        xs = []
+        points = []
         for t in fig.data:
             if t.type != "scatter" or t.mode != "markers" or t.x is None:
                 continue
             if (t.xaxis or "x") != xref:
                 continue
-            fills = t.marker.color
-            if fills is None or isinstance(fills, str):
-                fills = [fills] * len(t.x)
-            xs.extend(
-                float(x)
-                for x, fill in zip(t.x, fills)
+            points.extend(
+                (float(x), float(y))
+                for x, y, fill in zip(t.x, t.y, self._marker_fills(t))
                 if x is not None and (color is None or _hex(fill) == _hex(color))
             )
-        return sorted(xs)
+        return sorted(points)
 
     def point_alphas(self, fig):
         """The opacity of every marker trace that carries data."""
@@ -745,9 +765,13 @@ class BokehProbe:
 
     def marker_x(self, fig, panel=0, color=None):
         """Sorted x of every scatter marker on one panel, optionally of one fill."""
+        return [x for x, _ in self.marker_points(fig, panel, color)]
+
+    def marker_points(self, fig, panel=0, color=None):
+        """Sorted (x, y) of scatter markers on a panel, optionally of one fill."""
         from bokeh.models import GlyphRenderer, Scatter
 
-        xs = []
+        points = []
         for renderer in self.panels(fig)[panel].renderers:
             if not (
                 isinstance(renderer, GlyphRenderer)
@@ -755,14 +779,15 @@ class BokehProbe:
                 and renderer.visible
             ):
                 continue
-            positions = _glyph_values(renderer, "x")
+            xs = _glyph_values(renderer, "x")
+            ys = _glyph_values(renderer, "y")
             fills = _glyph_values(renderer, "fill_color")
-            xs.extend(
-                float(x)
-                for x, fill in zip(positions, fills)
+            points.extend(
+                (float(x), float(y))
+                for x, y, fill in zip(xs, ys, fills)
                 if color is None or _hex(fill) == _hex(color)
             )
-        return sorted(xs)
+        return sorted(points)
 
     def point_alphas(self, fig):
         """The alpha of every scatter glyph, where fill and line agree."""

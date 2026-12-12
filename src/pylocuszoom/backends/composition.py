@@ -181,11 +181,12 @@ def recombination_steps(
     )
     if len(rows) < 2:
         return pd.DataFrame({"pos": [], "rate": []})
-    edges = np.clip(rows["pos"].to_numpy(), start, end)
+    edges = np.clip(rows["pos"].infer_objects().to_numpy(), start, end)
+    rates = rows["rate"].to_numpy(dtype="float64", na_value=np.nan)
     return pd.DataFrame(
         {
             "pos": np.column_stack([edges[:-1], edges[1:]]).ravel(),
-            "rate": np.repeat(rows["rate"].to_numpy()[:-1], 2),
+            "rate": np.repeat(rates[:-1], 2),
         }
     )
 

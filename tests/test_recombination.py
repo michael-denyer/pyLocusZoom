@@ -124,7 +124,7 @@ class TestLoadRecombinationMap:
         assert len(result) == 1
         assert result["pos"].iloc[0] == 1000
         assert any(
-            "non-numeric values" in record and "chr1" in record
+            "non-numeric or non-finite values" in record and "chr1" in record
             for record in warning_records
         )
 
@@ -415,6 +415,32 @@ def test_forward_liftover_does_not_bridge_a_dropped_boundary(tmp_path):
     assert frame["pos"].tolist() == [200, 400, 500]
     assert pd.isna(frame["rate"].iloc[0])
     assert frame["rate"].iloc[1] == 9
+
+
+@pytest.mark.parametrize("managed", [False, True])
+@pytest.mark.parametrize("lift", [False, True])
+def test_map_file_keeps_the_boundary_of_a_missing_rate(
+    cache_home, tmp_path, managed, lift
+):
+    content = "pos\trate\n100\t2\n200\tNA\n300\t0\n"
+    if managed:
+        write_canine_map_set(cache_home / "recombination_maps", content)
+        data_dir = None
+    else:
+        (tmp_path / "chr1_recomb.tsv").write_text(content)
+        data_dir = tmp_path
+
+    lifter = (
+        InMemoryLifter({("chr1", pos - 1): pos - 1 for pos in (100, 200, 300)})
+        if lift
+        else None
+    )
+    frame = get_recombination_rate_for_region(
+        1, 125, 275, data_dir=data_dir, lifter=lifter
+    )
+    assert frame["pos"].tolist() == [100, 200, 300]
+    assert frame["rate"].iloc[0] == 2
+    assert pd.isna(frame["rate"].iloc[1])
 
 
 @pytest.mark.parametrize(

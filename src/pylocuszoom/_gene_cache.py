@@ -223,7 +223,10 @@ def clear_cache(cache_dir: Path, species: str | None = None) -> int:
         return 0
 
     if species is not None:
-        search_dirs = [safe_species_dir(cache_dir, species)]
+        directory = cache_dir.resolve() / species
+        if directory != safe_species_dir(cache_dir, species):
+            return 0
+        search_dirs = [directory]
     else:
         search_dirs = cache_dir.iterdir()
 

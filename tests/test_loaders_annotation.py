@@ -3,6 +3,7 @@
 import pytest
 
 from pylocuszoom import get_nearest_gene
+from pylocuszoom.exceptions import LoaderValidationError
 from pylocuszoom.loaders import (
     load_bed,
     load_ensembl_genes,
@@ -49,6 +50,26 @@ class TestBEDLoader:
         assert get_nearest_gene(genes, "1", 100, window=0) is None
         assert get_nearest_gene(genes, "1", 101, window=0) == "GENE"
         assert get_nearest_gene(genes, "1", 200, window=0) == "GENE"
+
+    @pytest.mark.parametrize(
+        "start, end, column, rule",
+        [
+            ("100.5", "200", "start", "whole"),
+            ("100", "200.5", "end", "whole"),
+            ("100", "inf", "end", "finite"),
+            ("-inf", "200", "start", "finite"),
+        ],
+    )
+    def test_bed_rejects_nonfinite_or_fractional_coordinates(
+        self, tmp_path, start, end, column, rule
+    ):
+        path = tmp_path / "features.bed"
+        path.write_text(f"chr1\t{start}\t{end}\tGENE\n")
+
+        with pytest.raises(
+            LoaderValidationError, match=rf"(?s)BED.*'{column}'.*{rule}"
+        ):
+            load_bed(path)
 
     def test_load_bed12_format(self, tmp_path):
         """Test BED12 format with extra columns doesn't break."""

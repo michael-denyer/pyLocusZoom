@@ -117,13 +117,34 @@ class TestGetCredibleSets:
         result = get_credible_sets(df)
         assert result == []
 
-    def test_returns_integer_ids_when_an_assignment_is_missing(self):
-        df = pd.DataFrame({"cs": [2.0, None, 0.0, 1.0]})
+    @pytest.mark.parametrize("dtype", ["float64", "Float32", "Float64"])
+    def test_returns_integer_ids_when_an_assignment_is_missing(self, dtype):
+        df = pd.DataFrame({"cs": pd.Series([2.0, None, 0.0, 1.0], dtype=dtype)})
 
         ids = get_credible_sets(df)
 
         assert ids == [1, 2]
         assert all(isinstance(cs_id, int) for cs_id in ids)
+
+    @pytest.mark.parametrize("dtype", ["Float32", "Float64"])
+    @pytest.mark.parametrize("value", [1.5, float("inf"), 2**63, -(2**64)])
+    def test_rejects_invalid_nullable_float_ids(self, dtype, value):
+        df = pd.DataFrame({"cs": pd.Series([value, None], dtype=dtype)})
+
+        with pytest.raises(FinemappingValidationError, match="cs.*integers"):
+            get_credible_sets(df)
+
+    def test_rejects_unsigned_ids_outside_signed_int64(self):
+        df = pd.DataFrame({"cs": pd.Series([2**63, None], dtype="UInt64")})
+
+        with pytest.raises(FinemappingValidationError, match="cs.*integers"):
+            get_credible_sets(df)
+
+    def test_integer_strings_preserve_signed_int64_boundaries(self):
+        minimum, maximum = -(2**63), 2**63 - 1
+        df = pd.DataFrame({"cs": pd.Series([str(maximum), None, str(minimum)])})
+
+        assert get_credible_sets(df) == [minimum, maximum]
 
 
 class TestFilterByCredibleSet:

@@ -195,12 +195,12 @@ One validation engine, driven declaratively. `validation.py` holds the rule voca
 
 | ID | Component | Description | File |
 |----|-----------|-------------|-----------|
-| 2a | ColumnSpec | Frozen per-family validation contract (required, numeric, not-null, ranges, p-value, ordering) | [validation.py](../src/pylocuszoom/validation.py) |
+| 2a | ColumnSpec | Frozen per-family validation contract (required, numeric, finite, whole, not-null, ranges, p-value, ordering) | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | RangeRule | One numeric-range constraint inside a `ColumnSpec` | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | check | Runs a `ColumnSpec` against a DataFrame in fixed rule order | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | resolve_column | Resolves a column the caller named, raising if the frame lacks it; only the canonical `rs`, `cs` and `category` defaults may be absent | [validation.py](../src/pylocuszoom/validation.py) |
 | 2b | Canonical | The column names every loader emits and every plotter defaults to | [schemas.py](../src/pylocuszoom/schemas.py) |
-| 2b | gwas_load_spec, GENES_LOAD, EQTL_LOAD, FINEMAPPING_LOAD | The strict contracts the loaders apply | [schemas.py](../src/pylocuszoom/schemas.py) |
+| 2b | gwas_load_spec, GENES_LOAD, BED_LOAD, EQTL_LOAD, FINEMAPPING_LOAD | The strict contracts the loaders apply | [schemas.py](../src/pylocuszoom/schemas.py) |
 | 2b | gwas_plot_spec, genomewide_coordinate_spec, GENES_PLOT, EXONS_PLOT, RECOMBINATION_PLOT, eqtl_plot_spec, finemapping_plot_spec | The plot-time contracts for the regional and genome-wide frames | [schemas.py](../src/pylocuszoom/schemas.py) |
 | 2b | phewas_plot_spec, forest_plot_spec, coloc_plot_spec | The plot-time contracts for the statistical families | [schemas.py](../src/pylocuszoom/schemas.py) |
 | 2b | P_VALUE_POLICY | Per family: whether zero is a valid p-value, and whether an invalid one drops its row or raises | [_data.py](../src/pylocuszoom/_data.py) |

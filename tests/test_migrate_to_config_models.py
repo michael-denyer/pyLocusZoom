@@ -4,7 +4,7 @@ import nbformat
 import pandas as pd
 import pytest
 
-from scripts.migrate_to_config_models import rewrite_notebook
+from scripts.migrate_to_config_models import rewrite_notebook, rewrite_py
 
 
 @pytest.mark.parametrize(
@@ -46,3 +46,23 @@ def test_migrated_notebook_runs_in_cell_order(tmp_path, before_use, after_use):
     migrated = path.read_bytes()
     rewrite_notebook(path)
     assert path.read_bytes() == migrated
+
+
+@pytest.mark.parametrize("docstring_separator", ["\n", "; "])
+def test_migration_keeps_future_import_first_on_a_mixed_statement_line(
+    tmp_path, docstring_separator
+):
+    path = tmp_path / "analysis.py"
+    path.write_text(
+        f'"Original docstring"{docstring_separator}'
+        "from __future__ import annotations; import pylocuszoom as pl; "
+        "options = pl.PanelInputs(eqtl_df=frame)\n"
+    )
+    frame = pd.DataFrame({"pos": [100]})
+    namespace = {"frame": frame}
+
+    rewrite_py(path)
+
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    assert namespace["__doc__"] == "Original docstring"
+    assert namespace["options"].eqtl.data is frame

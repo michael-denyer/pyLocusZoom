@@ -5,8 +5,8 @@ Provides variant-centric visualizations:
 - Forest plots showing effect sizes with confidence intervals
 """
 
-import math
 from numbers import Real
+from sys import float_info
 from typing import Any, Optional, Tuple
 
 from ._data import prepare_pvalue_data
@@ -119,7 +119,9 @@ class StatsPlotter:
                 isinstance(effect_col, str) and effect_col.casefold() == "or"
             )
             effect_null = 1.0 if is_odds_ratio else 0.0
-        elif not isinstance(effect_null, Real) or not math.isfinite(effect_null):
+        elif not isinstance(effect_null, Real) or not (
+            -float_info.max <= effect_null <= float_info.max
+        ):
             raise PheWASValidationError("effect_null must be a finite number")
 
         panel = PhewasPanel.from_frame(
