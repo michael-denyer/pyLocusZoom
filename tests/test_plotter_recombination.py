@@ -1,6 +1,7 @@
 """Tests for the recombination overlay in regional plots."""
 
 from dataclasses import dataclass
+from sys import float_info
 from unittest.mock import patch
 
 import pandas as pd
@@ -31,6 +32,7 @@ class TestLocusZoomPlotterRecombination:
             ({"pos": [1_000_000, 2_000_000], "rate": [float("inf"), 0]}, "rate"),
             ({"pos": [1_000_000, 2_000_000], "rate": [float("-inf"), 0]}, "rate"),
             ({"pos": [1_000_000, 2_000_000], "rate": [1 + 2j, 0]}, "rate"),
+            ({"pos": [1_000_000, 2_000_000], "rate": [float_info.max, 0]}, "rate"),
         ],
     )
     def test_supplied_map_validation(self, tiny_regional_gwas_df, data, column):
@@ -77,6 +79,37 @@ class TestLocusZoomPlotterRecombination:
         assert list(line.get_xdata()) == [1_000_000, 1_500_000, 1_500_000, 2_000_000]
         assert list(line.get_ydata()[:2]) == [2, 2]
         assert pd.isna(line.get_ydata()[2:]).all()
+
+    @pytest.mark.parametrize(
+        "data",
+        [
+            {},
+            {"pos": [1_000_000, 2_000_000], "rate": [pd.NA, pd.NA]},
+        ],
+    )
+    def test_map_without_rates_does_not_add_an_axis(self, tiny_regional_gwas_df, data):
+        fig = LocusZoomPlotter(species=None).plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            panels=PanelInputs(recomb_df=pd.DataFrame(data)),
+        )
+        assert len(fig.axes) == 1
+
+    def test_oversized_rate_in_map_file_skips_overlay(
+        self, tiny_regional_gwas_df, tmp_path
+    ):
+        (tmp_path / "chr1_recomb.tsv").write_text(
+            "pos\trate\n1000000\t1.7e308\n2000000\t0\n"
+        )
+        with pytest.warns(
+            UserWarning, match=r"(?s)Recombination overlay skipped.*'rate'"
+        ):
+            fig = LocusZoomPlotter(species=None, recomb_data_dir=tmp_path).plot(
+                tiny_regional_gwas_df, chrom=1, start=1_000_000, end=2_000_000
+            )
+        assert len(fig.axes) == 1
 
     def test_disabled_overlay_ignores_the_supplied_map(self, tiny_regional_gwas_df):
         fig = LocusZoomPlotter(species=None).plot(

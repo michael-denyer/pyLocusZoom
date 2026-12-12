@@ -9,6 +9,8 @@ tightening the plot tier would reject input that plots correctly today.
 """
 
 from dataclasses import replace
+from math import nextafter
+from sys import float_info
 from typing import Optional
 
 from .exceptions import (
@@ -142,11 +144,16 @@ GENES_PLOT = ColumnSpec(
 
 EXONS_PLOT = replace(GENES_PLOT, name="exons_df")
 
+RECOMBINATION_RATE_HEADROOM = 1.3
+# The rounded quotient can still overflow when multiplied by the headroom.
+_MAX_RECOMBINATION_RATE = nextafter(float_info.max / RECOMBINATION_RATE_HEADROOM, 0)
+
 RECOMBINATION_PLOT = ColumnSpec(
     name="recomb_df",
     required=(Canonical.POS, "rate"),
     finite=(Canonical.POS, "rate"),
     not_null=(Canonical.POS,),
+    ranges=(RangeRule("rate", max_val=_MAX_RECOMBINATION_RATE),),
 )
 
 EQTL_LOAD = ColumnSpec(

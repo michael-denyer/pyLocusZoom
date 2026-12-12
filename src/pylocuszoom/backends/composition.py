@@ -31,6 +31,7 @@ from ..colors import (
     LDBin,
     get_credible_set_color,
 )
+from ..schemas import RECOMBINATION_RATE_HEADROOM
 
 if TYPE_CHECKING:
     import numpy as np
@@ -204,15 +205,18 @@ def render_recombination_overlay(
     drives the backend's secondary axis. ``create_twin_axis`` returns a handle
     that is both a drawing target for ``fill_between`` and ``line`` and the
     subject of the two ``*_secondary`` axis calls, so the composition is
-    identical across backends.
+    identical across backends. Each observed span is filled independently so
+    closing a fill polygon cannot draw through an interval with no rate.
     """
     region = recombination_steps(recomb_df, start, end)
-    if region["rate"].isna().all():
+    missing_rate = region["rate"].isna()
+    if missing_rate.all():
         return
     secondary = backend.create_twin_axis(ax)
-    backend.fill_between(
-        secondary, region["pos"], 0, region["rate"], color=RECOMB_COLOR, alpha=0.15
-    )
+    for _, span in region.loc[~missing_rate].groupby(missing_rate.cumsum(), sort=False):
+        backend.fill_between(
+            secondary, span["pos"], 0, span["rate"], color=RECOMB_COLOR, alpha=0.15
+        )
     backend.line(
         secondary,
         region["pos"],
@@ -222,7 +226,9 @@ def render_recombination_overlay(
         alpha=0.8,
     )
     max_rate = region["rate"].max()
-    backend.set_secondary_ylim(secondary, 0, max(max_rate * 1.3, 10))
+    backend.set_secondary_ylim(
+        secondary, 0, max(max_rate * RECOMBINATION_RATE_HEADROOM, 10)
+    )
     backend.set_secondary_ylabel(
         secondary, "Recombination rate (cM/Mb)", color="black", fontsize=9
     )

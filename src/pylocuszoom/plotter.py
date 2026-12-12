@@ -172,7 +172,7 @@ class LocusZoomPlotter:
         """
 
         def load() -> pd.DataFrame:
-            return get_recombination_rate_for_region(
+            rates = get_recombination_rate_for_region(
                 chrom=chrom,
                 start=start,
                 end=end,
@@ -181,6 +181,8 @@ class LocusZoomPlotter:
                 genome_build=self.genome_build,
                 lifter=lifter,
             )
+            check(rates, RECOMBINATION_PLOT)
+            return rates
 
         try:
             hash(lifter)
