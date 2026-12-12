@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from matplotlib.collections import PathCollection, PolyCollection
 
-from pylocuszoom import GenomeWideConfig, MiamiPlotter
+from pylocuszoom import GenomeWideConfig, MiamiPlotter, ValidationError
 from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.manhattan_plotter import ManhattanPlotter
 from tests.conftest import FIGURE_TYPES
@@ -357,6 +357,20 @@ class TestPlotManhattanQQSideBySide:
         )
         assert fig.get_suptitle() == "Combined Plot"
 
+    def test_combined_plot_rejects_missing_chromosome_on_a_plottable_row(self):
+        frame = pd.DataFrame(
+            {"chr": [1, np.nan], "pos": [100, 200], "p_value": [0.1, 1e-10]}
+        )
+        with pytest.raises(ValidationError, match="chr.*null"):
+            ManhattanPlotter().plot_manhattan_qq(frame)
+
+    def test_combined_plot_ignores_missing_chromosome_on_a_dropped_row(self):
+        frame = pd.DataFrame(
+            {"chr": [1, np.nan], "pos": [100, 200], "p_value": [0.1, np.nan]}
+        )
+        fig = ManhattanPlotter().plot_manhattan_qq(frame, show_confidence_band=False)
+        assert [_point_count(ax) for ax in fig.get_axes()] == [1, 1]
+
     def test_plot_manhattan_qq_with_figsize(self, manhattan_plotter, manhattan_gwas_df):
         """plot_manhattan_qq should accept figsize parameter."""
         fig = manhattan_plotter.plot_manhattan_qq(manhattan_gwas_df, figsize=(16, 5))
@@ -421,6 +435,14 @@ class TestPlotManhattanQQStacked:
         axes = fig.get_axes()
         # Should have 4 panels (2 GWAS * 2 plots each)
         assert len(axes) == 4
+
+    def test_plotly_large_stack_has_room_for_every_panel(self, manhattan_gwas_df):
+        fig = ManhattanPlotter(backend="plotly").plot_manhattan_qq_stacked(
+            [manhattan_gwas_df] * 14, figsize=(14, 54)
+        )
+        heights = PROBES["plotly"].panel_heights(fig)
+        assert len(heights) == 28
+        assert min(heights) >= 0.03
 
     def test_plot_manhattan_qq_stacked_with_panel_labels(
         self, manhattan_plotter, manhattan_str_chrom_gwas_dfs

@@ -3,17 +3,20 @@
 from dataclasses import dataclass
 from typing import Any, Optional
 
-import numpy as np
 import pandas as pd
 
 from ..backends.base import PlotBackend
 from ..backends.composition import LegendEntry, eqtl_legend_entries
 from ..backends.hover import HoverConfig, HoverDataBuilder
-from ..colors import EQTL_MARKER_COLOR, get_eqtl_color
+from ..colors import EQTL_MARKER_COLOR, NO_DATA_COLOR, get_eqtl_color
 from ..config import RegionConfig
 from ..eqtl import prepare_eqtl_for_plotting
 from ..schemas import Canonical
-from ._shared import REGIONAL_LINE_ALPHA, add_significance_line
+from ._shared import (
+    REGIONAL_LINE_ALPHA,
+    add_significance_line,
+    set_regional_pvalue_ylim,
+)
 
 
 @dataclass(frozen=True)
@@ -80,18 +83,24 @@ class EqtlPanel:
             hover_builder = HoverDataBuilder(self.hover)
             if self.effect_col is not None:
                 effect = data[self.effect_col]
+                missing = data[effect.isna()]
                 for subset, marker in (
                     (data[effect >= 0], "^"),
                     (data[effect < 0], "v"),
+                    (missing.assign(**{self.effect_col: "NA"}), "o"),
                 ):
                     if not subset.empty:
                         backend.scatter(
                             ax,
                             subset["pos"],
                             subset["neglog10p"],
-                            colors=subset[self.effect_col]
-                            .apply(get_eqtl_color)
-                            .tolist(),
+                            colors=(
+                                NO_DATA_COLOR
+                                if marker == "o"
+                                else subset[self.effect_col]
+                                .apply(get_eqtl_color)
+                                .tolist()
+                            ),
                             sizes=50,
                             marker=marker,
                             edgecolor="black",
@@ -99,11 +108,12 @@ class EqtlPanel:
                             zorder=2,
                             hover_data=hover_builder.build(subset),
                         )
-                backend.add_legend(
-                    ax,
-                    eqtl_legend_entries(),
-                    title="eQTL effect",
-                )
+                entries = eqtl_legend_entries()
+                if not missing.empty:
+                    entries.append(
+                        LegendEntry("Missing effect", NO_DATA_COLOR, marker="o")
+                    )
+                backend.add_legend(ax, entries, title="eQTL effect")
             else:
                 label = f"eQTL ({self.gene})" if self.gene else "eQTL"
                 backend.scatter(
@@ -124,6 +134,4 @@ class EqtlPanel:
                 )
         backend.set_ylabel(ax, r"$-\log_{10}$ P (eQTL)")
         add_significance_line(backend, ax, self.threshold, alpha=REGIONAL_LINE_ALPHA)
-        y_max = max(data["neglog10p"].max(), -np.log10(self.threshold))
-        if pd.notna(y_max) and y_max > 0:
-            backend.set_ylim(ax, 0, y_max * 1.15)
+        set_regional_pvalue_ylim(backend, ax, data["neglog10p"].max(), self.threshold)

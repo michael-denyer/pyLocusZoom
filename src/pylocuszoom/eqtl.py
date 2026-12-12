@@ -4,12 +4,12 @@ Provides utilities for loading, validating, and preparing expression
 quantitative trait loci (eQTL) data for overlay on regional plots.
 """
 
+from numbers import Real
 from typing import List, Optional
 
-import numpy as np
 import pandas as pd
 
-from ._data import prepare_pvalue_data
+from ._data import P_VALUE_MAX, absolute_positions, prepare_pvalue_data
 from .exceptions import EQTLValidationError
 from .logging import logger
 from .schemas import Canonical, eqtl_plot_spec
@@ -157,20 +157,12 @@ def _overlap_coordinates(
             error_class=EQTLValidationError,
         ),
     )
-    positions = pd.to_numeric(df[pos_col], errors="coerce")
-    if (
-        df[pos_col].map(lambda value: isinstance(value, (bool, np.bool_))).any()
-        or pd.api.types.is_complex_dtype(positions)
-        or positions.isna().any()
-        or not np.isfinite(positions).all()
-        or not positions.between(1, 2**63, inclusive="left").all()
-        or positions.mod(1).ne(0).any()
-    ):
-        raise EQTLValidationError(
-            f"Absolute positions in {pos_col!r} must be finite positive integers "
-            "below 2**63"
-        )
-    positions = positions.astype("int64")
+    data = prepare_pvalue_data(
+        df[[p_col]], p_col, "coloc", out_col=None, error_class=EQTLValidationError
+    )
+    positions = absolute_positions(
+        df[pos_col], pos_col, error_class=EQTLValidationError
+    )
     if chrom_col in df.columns:
         if df[chrom_col].isna().any():
             raise EQTLValidationError("Chromosome coordinates must not be null")
@@ -186,7 +178,7 @@ def _overlap_coordinates(
             f"Missing chromosome column {chrom_col!r}. For inputs already scoped "
             "to the same chromosome, supply common_chrom explicitly."
         )
-    return pd.DataFrame({"chr": chromosomes, "pos": positions, "p_value": df[p_col]})
+    return pd.DataFrame({"chr": chromosomes, "pos": positions, "p_value": data[p_col]})
 
 
 def calculate_colocalization_overlap(
@@ -214,7 +206,7 @@ def calculate_colocalization_overlap(
         eqtl_pos_col: Absolute position column in eQTL data.
         gwas_p_col: P-value column in GWAS data.
         eqtl_p_col: P-value column in eQTL data.
-        p_threshold: P-value threshold for significance.
+        p_threshold: P-value threshold for significance, in (0, 1].
         gwas_chrom_col: Chromosome column in GWAS data.
         eqtl_chrom_col: Chromosome column in eQTL data.
         common_chrom: Explicit shared chromosome for position-only inputs.
@@ -226,9 +218,12 @@ def calculate_colocalization_overlap(
         this does not establish allele-level identity.
 
     Raises:
-        EQTLValidationError: If positions are not finite positive integers,
-            or chromosomes are missing or contradict the declared common chromosome.
+        EQTLValidationError: If a p-value or threshold is outside (0, 1],
+            positions are not finite positive integers, or chromosomes are
+            missing or contradict the declared common chromosome.
     """
+    if not isinstance(p_threshold, Real) or not 0 < p_threshold <= P_VALUE_MAX:
+        raise EQTLValidationError("p_threshold must be in (0, 1]")
     chromosome = normalize_chrom(common_chrom) if common_chrom is not None else None
     gwas = _overlap_coordinates(
         gwas_df, gwas_pos_col, gwas_p_col, gwas_chrom_col, chromosome

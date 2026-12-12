@@ -7,7 +7,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pylocuszoom import ColumnConfig, DisplayConfig, EqtlInput, LDConfig, PanelInputs
+from pylocuszoom import (
+    ColumnConfig,
+    DisplayConfig,
+    EqtlInput,
+    LDConfig,
+    LiftoverConfig,
+    PanelInputs,
+)
+from pylocuszoom._liftover import InMemoryLifter
 from pylocuszoom.backends.composition import LD_LEGEND_TITLE
 from pylocuszoom.colors import LEAD_SNP_COLOR
 from pylocuszoom.exceptions import ValidationError
@@ -48,12 +56,78 @@ def test_region_selects_points_and_scale_before_drawing(backend):
     )
     original = frame.copy(deep=True)
     plotter = LocusZoomPlotter(species=None, backend=backend)
-    fig = plotter.plot(frame, chrom=1, start=100, end=200, display=DISPLAY)
+    fig = plotter.plot(
+        frame,
+        chrom=1,
+        start=100,
+        end=200,
+        display=DISPLAY,
+        significance_threshold=None,
+    )
     points, maximum = points_and_limit(fig, backend)
     assert points == [[150, 2.0]]
     assert maximum == pytest.approx(2.3)
     pd.testing.assert_frame_equal(frame, original)
     plt.close("all")
+
+
+@pytest.mark.parametrize("pos_col", ["neglog10p", "ld_bin"])
+def test_derived_columns_preserve_the_configured_position(pos_col):
+    frame = pd.DataFrame(
+        {"chr": 1, pos_col: [100, 200], "p_value": [0.1, 0.01], "ld": [0.2, 1.0]}
+    )
+    fig = LocusZoomPlotter(species=None).plot(
+        frame,
+        chrom=1,
+        start=50,
+        end=250,
+        columns=ColumnConfig(pos_col=pos_col),
+        ld=LDConfig(ld_col="ld"),
+        display=DISPLAY,
+    )
+    points = {
+        (x, y)
+        for collection in fig.axes[0].collections
+        for x, y in collection.get_offsets()
+    }
+    assert points == {(100, 1), (200, 2)}
+
+
+def test_computed_ld_does_not_overwrite_a_configured_position():
+    frame = pd.DataFrame(
+        {"chr": 1, "R2": [100, 200], "p_value": [0.1, 0.01], "rs": ["a", "b"]}
+    )
+    with patch("pylocuszoom._ld_enrichment.calculate_ld") as calculate:
+        calculate.return_value = pd.DataFrame({"SNP": ["a", "b"], "R2": [1.0, 0.2]})
+        fig = LocusZoomPlotter(species=None).plot(
+            frame,
+            chrom=1,
+            start=50,
+            end=250,
+            columns=ColumnConfig(pos_col="R2"),
+            ld=LDConfig(lead_pos=100, ld_reference_file="reference"),
+            display=DISPLAY,
+        )
+    assert _lead_marker_positions(fig) == [100]
+
+
+def test_lead_ranking_keeps_p_values_below_the_display_floor():
+    frame = pd.DataFrame({"chr": 1, "pos": [100, 200], "p_value": [1e-301, 1e-310]})
+    fig = LocusZoomPlotter(species=None).plot(
+        frame, chrom=1, start=50, end=250, display=DISPLAY
+    )
+    assert _lead_marker_positions(fig) == [200]
+    assert fig.axes[0].collections[-1].get_offsets()[0, 1] == pytest.approx(300)
+
+
+@pytest.mark.parametrize("backend", ["matplotlib", "plotly", "bokeh"])
+def test_regional_scale_leaves_headroom_for_the_significance_line(backend):
+    frame = pd.DataFrame({"chr": 1, "pos": [100, 200], "p_value": [0.1, 0.01]})
+    fig = LocusZoomPlotter(species=None, backend=backend).plot(
+        frame, chrom=1, start=50, end=250, display=DISPLAY, significance_threshold=1e-8
+    )
+    _, maximum = points_and_limit(fig, backend)
+    assert maximum > 8
 
 
 def test_ld_lead_comes_from_selected_chromosome():
@@ -152,6 +226,49 @@ def test_duplicate_positions_use_one_strongest_lead_row(lead_positions):
     assert list(lead_trace.x) == [150]
     assert list(lead_trace.y) == [8.0]
     assert "strong" in str(lead_trace.customdata)
+
+
+@pytest.mark.parametrize("stacked", [False, True])
+def test_liftover_collision_keeps_the_lead_at_the_requested_source_position(stacked):
+    frame = pd.DataFrame(
+        {
+            "chr": 1,
+            "pos": [100, 100, 200],
+            "p_value": [0.1, 0.01, 1e-8],
+            "rs": ["weaker-sibling", "requested", "collision"],
+        },
+        index=[0, 0, 0],
+    )
+    plotter = LocusZoomPlotter(species=None, backend="plotly")
+    options = {
+        "chrom": 1,
+        "start": 50,
+        "end": 250,
+        "display": DISPLAY,
+        "ld": LDConfig(lead_pos=100, ld_reference_file="reference"),
+        "liftover": LiftoverConfig(
+            lifter=InMemoryLifter({("chr1", 99): 999, ("chr1", 199): 999})
+        ),
+    }
+    with patch("pylocuszoom._ld_enrichment.calculate_ld") as calculate:
+        calculate.return_value = pd.DataFrame({"SNP": ["requested"], "R2": [1.0]})
+        fig = (
+            plotter.plot_stacked([frame, frame], lead_positions=[100, 200], **options)
+            if stacked
+            else plotter.plot(frame, **options)
+        )
+    assert [call.kwargs["lead_snp"] for call in calculate.call_args_list] == (
+        ["requested", "collision"] if stacked else ["requested"]
+    )
+    leads = [
+        trace
+        for trace in fig.data
+        if trace.marker.symbol == "diamond" and trace.x[0] is not None
+    ]
+    assert [list(trace.x) for trace in leads] == [[1000]] * (2 if stacked else 1)
+    assert [list(trace.y) for trace in leads] == (
+        [[2.0], [8.0]] if stacked else [[2.0]]
+    )
 
 
 def test_requested_lead_missing_from_region_warns(warning_records):

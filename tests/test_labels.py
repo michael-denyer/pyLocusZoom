@@ -45,6 +45,21 @@ def test_standalone_position_contract_keeps_all_variants_at_the_lead_position():
     assert [text.get_text() for text in texts] == ["b", "a"]
 
 
+@pytest.mark.parametrize("dtype", ["uint32", "UInt32"])
+def test_unsigned_positions_obey_the_label_distance_on_both_sides(dtype):
+    frame = pd.DataFrame(
+        {
+            "pos": pd.Series([90, 99, 100, 101, 110], dtype=dtype),
+            "neglog10p": [2, 4, 5, 3, 1],
+            "rs": ["left", "near-left", "lead", "near-right", "right"],
+        }
+    )
+    _, ax = plt.subplots()
+    texts = add_snp_labels(ax, frame, lead_pos=100, region_span=200, adjust=False)
+
+    assert [text.get_text() for text in texts] == ["lead", "left", "right"]
+
+
 class TestAddSnpLabels:
     """Tests for add_snp_labels function."""
 

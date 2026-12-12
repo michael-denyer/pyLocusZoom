@@ -4,9 +4,11 @@ from typing import Optional
 
 import pandas as pd
 
+from .exceptions import LDUnavailableError
 from .ld import calculate_ld
 from .logging import logger
 from .species import Species
+from .utils import _unused_column_name
 
 
 def enrich_with_ld(
@@ -20,13 +22,15 @@ def enrich_with_ld(
     end: int,
     plink_path: Optional[str],
     species: Optional[Species],
+    protected_columns: tuple[Optional[str], ...] = (),
 ) -> tuple[pd.DataFrame, Optional[str]]:
     """Assign LD values by SNP ID without changing the selected rows or their index.
 
     ``lead_index`` identifies a row already selected at the regional boundary.
     The helper never infers a variant ID from a potentially ambiguous position.
     The regional boundary has already required ``rs_col`` whenever
-    ``reference_file`` is set.
+    ``reference_file`` is set. The computed values replace any existing
+    ``R2`` column unless ``protected_columns`` names it in another role.
 
     Raises:
         LDUnavailableError: If PLINK's output names a variant id twice.
@@ -46,5 +50,10 @@ def enrich_with_ld(
         species=species,
     )
 
-    lookup = ld_df.set_index("SNP", verify_integrity=True)["R2"]
-    return df.assign(R2=df[rs_col].map(lookup)), "R2"
+    lookup = ld_df.set_index("SNP")["R2"]
+    if not lookup.index.is_unique:
+        raise LDUnavailableError("PLINK output contains duplicate SNP ids")
+    computed_col = (
+        _unused_column_name(df.columns, "R2") if "R2" in protected_columns else "R2"
+    )
+    return df.assign(**{computed_col: df[rs_col].map(lookup)}), computed_col

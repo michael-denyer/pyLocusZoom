@@ -272,7 +272,7 @@ fig.savefig("ld_heatmap.png", dpi=150)
 **Features:**
 
 - Triangular heatmap showing pairwise LD (R² or D')
-- White-to-red color gradient
+- White for zero LD, red for the highest LD and grey for missing values. The unused upper triangle stays blank.
 - Optional lead SNP highlighting
 - Colorbar legend with metric label
 
@@ -443,8 +443,15 @@ fig = plotter.plot_phewas(
 
 - Phenotypes grouped and colored by category
 - Genome-wide significance line (red dashed)
-- Optional effect direction markers (triangles for +/-)
+- Optional effect direction markers
 - 12-color palette for distinct categories
+
+Pass `effect_col="beta"` for signed coefficients or `effect_col="OR"` for
+odds ratios. Triangles point down below the reference value and up at or
+above it. A missing effect gets a circle. The reference defaults to 1 for
+a column named `OR` (case-insensitive) and 0 for other names. Set
+`effect_null` explicitly for other scales or column names, for example
+`effect_col="odds_ratio", effect_null=1.0`.
 
 ### Forest Plots
 
@@ -1152,7 +1159,7 @@ annotations keep their own sizes.
 |-------|------|---------|-------------|
 | `snp_labels` | bool | True | Whether to label top SNPs (matplotlib only). |
 | `label_top_n` | int | None | Number of top SNPs to label per panel. `None` takes the method default: 5 on `plot()`, 3 on `plot_stacked()`. |
-| `show_recombination` | bool | True | Whether to show recombination overlay. |
+| `show_recombination` | bool | True | Set to `False` to skip the overlay, including any supplied `recomb_df`. |
 | `auto_genes` | bool | None | Fetch the gene track with exon structure when `genes_df` is not supplied; `None` inherits the constructor setting. |
 | `figsize` | tuple | `(12, 8)` | Figure size (width, height) in inches. `plot_stacked()` uses the height as a floor and grows with the panel count. |
 
@@ -1178,7 +1185,7 @@ annotations keep their own sizes.
 |-------|------|---------|-------------|
 | `genes_df` | DataFrame | None | Gene annotations for track. |
 | `exons_df` | DataFrame | None | Exon annotations for gene structure; needs `chr`, `start`, `end` and `gene_name`. |
-| `recomb_df` | DataFrame | None | Custom recombination map with `pos` and `rate`. Pass the chromosome's whole map, or at least the row at or before the region's start and the row at or after its end; the overlay clips it to the region. |
+| `recomb_df` | DataFrame | None | Custom recombination map with numeric `pos` and `rate`. Pass the chromosome's whole map or include the rows that bracket the region. The overlay clips the intervals to the region. |
 | `eqtl` | `EqtlInput` | None | The eQTL panel: `data`, `gene` (exact match on a `gene` column), `threshold` in (0, 1] (default `1e-5`), and `chrom_col` (default `"chr"`, `None` for position only). |
 | `finemapping` | `FinemappingInput` | None | The fine-mapping panel: `data` with `pos` and `pip`, `cs_col` (default `"cs"`, which may be absent; another name must exist; `None` for no credible sets), and `chrom_col`. |
 | `ld_heatmap` | `LDHeatmapInput` | None | The LD heatmap panel: `matrix`, `snp_ids` (required; ids must match the GWAS SNP id column, and at least one must fall inside the region, or the call raises), `height` (> 0, default `0.25`) and `metric` (`"r2"` or `"dprime"`). |
@@ -1241,7 +1248,7 @@ fields.
 | `chrom_col` | str or None | `"chr"` | Shared chromosome column. When both inputs carry it, variants match on chromosome and position, and neither may hold null chromosomes. When only one input carries the default column, it must hold a single chromosome and variants match on position. A custom column must be present in both inputs. Pass None for position-only matching. |
 | `gwas_p_col` | str | `"p_gwas"` | GWAS p-value column. |
 | `eqtl_p_col` | str | `"p_eqtl"` | eQTL p-value column. |
-| `pos_col` | str | `"pos"` | Position column, shared by both frames. |
+| `pos_col` | str | `"pos"` | Position column, shared by both frames. Each position must be a finite positive integer. Missing positions raise `ValidationError` before matching. |
 | `rs_col` | str or None | `"rs"` | SNP id column; the default may be absent. |
 | `ld_col` | str or None | None | Pre-computed LD column in `gwas_df`, which colours the points. |
 | `lead_snp` | str or None | None | SNP id of the lead to highlight and label. |
@@ -1269,11 +1276,11 @@ pyLocusZoom includes convenience functions for loading common file formats direc
 | Function | Format | Description |
 |----------|--------|-------------|
 | `load_gwas()` | Auto | Auto-detects format from filename |
-| `load_plink_assoc()` | PLINK 1.x and 2 | `.assoc`, `.assoc.linear`, `.assoc.logistic`, `.qassoc`, and PLINK 2 `--glm` output (`.glm.linear`, `.glm.logistic`), whose header line starts with `#CHROM` |
+| `load_plink_assoc()` | PLINK 1.x and 2 | `.assoc`, `.assoc.linear`, `.assoc.logistic`, `.qassoc`, and PLINK 2 `--glm` output (`.glm.linear`, `.glm.logistic`), whose header line starts with `#CHROM`. Identifiers such as `0001` and `NA` stay intact. |
 | `load_regenie()` | REGENIE | `.regenie` files |
 | `load_bolt_lmm()` | BOLT-LMM | `.stats` files |
 | `load_gemma()` | GEMMA | `.assoc.txt` files |
-| `load_saige()` | SAIGE | SAIGE output files |
+| `load_saige()` | SAIGE | Prefers `p.value` (SPA-adjusted for binary traits) over the unadjusted `p.value.NA`. |
 | `load_gwas_catalog()` | GWAS Catalog | Summary statistics format |
 
 ```python
@@ -1311,12 +1318,15 @@ eqtl_df = load_eqtl_catalogue("eqtl_results.tsv", gene="TP53")
 ```
 
 **Output columns:** `pos`, `p_value`, `gene`, `effect_size`, and `chr` when supplied.
-GTEx variant IDs provide both chromosome and absolute position. A file carrying
+GTEx variant IDs provide both chromosome and absolute position. The `gene`
+filter searches both `gene_id` and `gene_name` when both are present. A file carrying
 only relative `tss_distance` is rejected because it does not locate a variant.
 
 `calculate_colocalization_overlap(gwas_df, eqtl_df)` matches canonical chromosome
 and absolute position, without allele harmonization. Custom names use
 `gwas_chrom_col`, `eqtl_chrom_col` and the position/p-value arguments.
+Both inputs and `p_threshold` (default `1e-5`) require p-values in (0, 1].
+A pair qualifies when both p-values are strictly below `p_threshold`.
 If both inputs are already scoped to one chromosome and omit `chr`, pass
 `common_chrom=1` explicitly. Any supplied chromosome values must agree with it.
 The result has `chr`, `pos`, `p_value_gwas` and `p_value_eqtl` columns. This helper
@@ -1368,7 +1378,7 @@ membership; it does not request inference.
 | Function | Format | Description |
 |----------|--------|-------------|
 | `load_gtf()` | GTF/GFF3 | Standard gene annotation format |
-| `load_bed()` | BED | BED4+ format |
+| `load_bed()` | BED | Converts zero-based, half-open BED4+ features to one-based inclusive coordinates. A BED interval of `[100, 200)` covers bases 101 through 200. Zero-length intervals are skipped. |
 | `load_ensembl_genes()` | Ensembl | BioMart gene export |
 
 ```python
@@ -1415,17 +1425,21 @@ already holds only the requested chromosome. In stacks, shared `LDConfig`
 values apply to every panel unless a per-panel list overrides them, and every
 panel computing LD from a reference fileset needs a lead position. A lead
 position shared by multiple variants selects the strongest p-value at that
-position, with input order breaking ties. That selected row also defines label
+position, with input order breaking ties. Lead selection uses the original
+p-values even when extremely small values share the same plotted height.
+That selected row also defines label
 eligibility; nearby non-lead variants are excluded before ranking labels.
-Requesting reference LD replaces an existing `R2` column in the prepared plot
-data. The caller's frame is unchanged. Regional heatmaps sort SNPs and both
+When you request reference LD, the plot uses the computed values even if the
+frame already has an `R2` column. The caller's frame is unchanged. Regional heatmaps sort SNPs and both
 matrix axes together, and require distinct retained genomic positions.
+Each requested SNP identifier must map to at most one position in the region.
 
 Every frame of a genome-wide stack is read through the same `GenomeWideConfig`
 column names, and QQ compositions and Miami hover read those same columns. A
 frame in other names, such as GEMMA's own `ps` and `p_wald`, raises until you
-name them. Manhattan, stacked, Manhattan + QQ and Miami plots require a numeric
-position of 1 or more on every row they draw: a null, non-numeric, zero or
+name them. Manhattan, stacked, Manhattan + QQ and Miami plots require a
+non-missing chromosome and a numeric position of 1 or more on every row
+they draw. A null, non-numeric, zero or
 negative position raises `ValidationError`, so shift 0-based coordinates by one
 first. Rows already dropped for an invalid p-value are not checked.
 Unselected metadata never replaces a configured role. Requested colocalization LD columns
@@ -1475,6 +1489,9 @@ gwas_df = pd.DataFrame({
 
 ### Recombination Map Files
 
+The managed maps cover canine chromosomes. For other species, pass
+`data_dir` to `load_recombination_map` or `recomb_data_dir` to the plotter.
+
 A `recomb_data_dir` holds one tab-separated file per chromosome, named
 `chr{N}_recomb.tsv` (`chr1_recomb.tsv`, `chrX_recomb.tsv`), with a header row:
 
@@ -1499,7 +1516,7 @@ chr     pos     rate    cM
 | `chr` | str or int | Yes, unless `FinemappingInput(chrom_col=None)` | Chromosome. |
 | `pos` | int | Yes | Variant position. |
 | `pip` | float | Yes | Posterior inclusion probability (0-1). |
-| `cs` | int | No | Credible set assignment (0 = not in CS). |
+| `cs` | int | No | Credible set assignment. Zero and missing values indicate unassigned variants. Fractional set identifiers raise `ValidationError`. |
 
 ### eQTL DataFrame
 
@@ -1509,7 +1526,7 @@ chr     pos     rate    cM
 | `pos` | int | Yes | Variant position. |
 | `p_value` | float | Yes | Association p-value. |
 | `gene` | str | With `EqtlInput(gene=...)` | Target gene symbol the panel filters on. |
-| `effect_size` | float | No | Effect size for color coding. |
+| `effect_size` | float | No | Effect size for color coding. A missing effect keeps the point visible with a neutral marker. |
 
 ### PheWAS DataFrame
 
@@ -1665,6 +1682,8 @@ Both sources return the same columns, including an `assembly` column naming the 
 UCSC's `ncbiRefSeq` is a transcript-level track, so transcripts sharing a symbol are collapsed into one gene row spanning the widest of them, and the default `biotype="protein_coding"` filter keeps genes with at least one `NM_`/`XM_` transcript. UCSC imposes no 5Mb region limit, so that cap applies only to the Ensembl path.
 
 `genome_build` also selects the recombination map, where CanFam3.1 and CanFam4 are both supported.
+With `species=None`, automatic gene lookup needs a supported UCSC genome
+build. Otherwise, pass `genes_df` or leave `auto_genes` off.
 
 **Error Handling:** A source failure raises `EnsemblAPIError` or `UCSCAPIError`, both catchable as `ReferenceAPIError`. Under `auto_genes=True` the plotter catches it, warns, and draws the plot without the gene track.
 
@@ -1774,7 +1793,10 @@ fig = plotter.plot(
 
 pyliftover positions are 0-based; the lift converts to and from the 1-based
 positions in `gwas_df`. A SNP is kept only when it lifts to exactly one locus on
-the same chromosome, and the lead highlight follows it. PLINK's numeric X codes
+the same chromosome, and the lead highlight follows it. If two SNPs lift to
+the same position, the selected source SNP remains the lead for PLINK.
+Recombination rates are drawn only where both consecutive interval boundaries
+survive the lift in a consistent direction. PLINK's numeric X codes
 (canine 39 and 41, feline 19 and 21) and `XY` are queried as `chrX`. To see
 what was dropped, call `liftover_region` yourself:
 

@@ -30,6 +30,11 @@ def select_label_candidates(
         raise ValidationError(
             f"min_label_distance must be between 0 and 1, got {min_label_distance}"
         )
-    is_lead = df[pos_col].eq(lead_pos) if lead_index is None else df.index == lead_index
-    distance = (df[pos_col] - lead_pos).abs()
+    positions = df[pos_col]
+    is_lead = positions.eq(lead_pos) if lead_index is None else df.index == lead_index
+    if pd.api.types.is_unsigned_integer_dtype(positions.dtype):
+        # Python integers preserve the full UInt64 range and signed offsets.
+        positions = positions.astype(object)
+        lead_pos = int(lead_pos)
+    distance = (positions - lead_pos).abs()
     return df[is_lead | distance.ge(min_label_distance * region_span)]

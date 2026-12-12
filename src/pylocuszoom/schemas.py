@@ -74,8 +74,8 @@ def gwas_plot_spec(
     )
 
 
-def genomewide_position_spec(pos_col: str = Canonical.POS) -> ColumnSpec:
-    """Return the position contract for the rows a genome-wide plot draws.
+def genomewide_coordinate_spec(pos_col: str, chrom_col: str) -> ColumnSpec:
+    """Return the coordinate contract for the rows a genome-wide plot draws.
 
     Stricter than the rest of the plot tier because the genome axis adds each
     position to its chromosome's offset: a position below 1 can land on or
@@ -83,12 +83,13 @@ def genomewide_position_spec(pos_col: str = Canonical.POS) -> ColumnSpec:
 
     Args:
         pos_col: Column name for position.
+        chrom_col: Column name for chromosome.
     """
     return ColumnSpec(
         name="gwas_df",
-        required=(pos_col,),
+        required=(pos_col, chrom_col),
         numeric=(pos_col,),
-        not_null=(pos_col,),
+        not_null=(pos_col, chrom_col),
         ranges=(RangeRule(pos_col, min_val=1),),
     )
 
@@ -138,6 +139,12 @@ GENES_PLOT = ColumnSpec(
 )
 
 EXONS_PLOT = replace(GENES_PLOT, name="exons_df")
+
+RECOMBINATION_PLOT = ColumnSpec(
+    name="recomb_df",
+    required=(Canonical.POS, "rate"),
+    numeric=(Canonical.POS, "rate"),
+)
 
 EQTL_LOAD = ColumnSpec(
     name="eQTL",

@@ -33,29 +33,34 @@ def _phewas_groups(
     """
     if category_col is not None:
         df = df.sort_values([category_col, p_col]).copy()
-        df["_group"] = df[category_col].fillna(UNCATEGORISED)
+        df["_group"] = df[category_col].astype(object).fillna(UNCATEGORISED)
         return df, get_phewas_category_palette(df["_group"].unique().tolist())
     df = df.sort_values(p_col).copy()
     df["_group"] = UNCATEGORISED
     return df, {UNCATEGORISED: UNCATEGORISED_COLOR}
 
 
-def _effect_markers(data: pd.DataFrame, effect_col: Optional[str]) -> pd.Series:
+def _effect_markers(
+    data: pd.DataFrame, effect_col: Optional[str], effect_null: float
+) -> pd.Series:
     """Give each PheWAS row the marker its effect direction is drawn with.
 
     Args:
         data: Validated PheWAS results.
         effect_col: Column holding effect direction, or None to draw circles.
+        effect_null: Reference value for the direction of the effect.
 
     Returns:
-        ``"^"`` for a non-negative effect, ``"v"`` for a negative one, and
+        ``"^"`` for an effect at or above the reference, ``"v"`` for one below, and
         ``"o"`` for a missing effect or when there is no effect column.
     """
     if effect_col is None:
         return pd.Series("o", index=data.index)
     effects = data[effect_col]
+    above = effects.ge(effect_null).to_numpy(dtype=bool, na_value=False)
+    below = effects.lt(effect_null).to_numpy(dtype=bool, na_value=False)
     return pd.Series(
-        np.select([effects >= 0, effects < 0], ["^", "v"], default="o"),
+        np.select([above, below], ["^", "v"], default="o"),
         index=data.index,
     )
 
@@ -89,10 +94,11 @@ class PhewasPanel:
         category_col: Optional[str],
         effect_col: Optional[str],
         significance_threshold: Optional[float],
+        effect_null: float = 0.0,
     ) -> "PhewasPanel":
         """Group a validated, p-value-prepared PheWAS frame for drawing."""
         data, palette = _phewas_groups(df, category_col, p_col)
-        data["_marker"] = _effect_markers(data, effect_col)
+        data["_marker"] = _effect_markers(data, effect_col, effect_null)
         data["y_pos"] = range(len(data))
         return cls(
             data=data,

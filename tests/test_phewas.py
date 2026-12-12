@@ -3,7 +3,9 @@
 import pandas as pd
 import pytest
 
+from pylocuszoom import StatsPlotter
 from pylocuszoom.utils import ValidationError
+from tests.figure_probes import INTERACTIVE_BACKENDS, PROBES
 
 
 def test_phewas_contract_valid():
@@ -73,11 +75,10 @@ class TestPheWASNaNCategory:
     NaN == NaN is False in pandas.
     """
 
-    def test_phewas_nan_category_included_in_plot(self):
+    @pytest.mark.parametrize("categorical", [False, True])
+    def test_phewas_nan_category_included_in_plot(self, categorical):
         """Rows with NaN category should be included, not silently dropped."""
         import numpy as np
-
-        from pylocuszoom.stats_plotter import StatsPlotter
 
         # Create PheWAS data with NaN category
         phewas_df = pd.DataFrame(
@@ -87,6 +88,8 @@ class TestPheWASNaNCategory:
                 "category": ["cat1", np.nan, "cat2"],  # Row B has NaN
             }
         )
+        if categorical:
+            phewas_df["category"] = phewas_df["category"].astype("category")
 
         plotter = StatsPlotter()
         fig = plotter.plot_phewas(
@@ -110,3 +113,31 @@ class TestPheWASNaNCategory:
         assert len(all_y_data) == 3, (
             f"Expected 3 points (including NaN category row), got {len(all_y_data)}"
         )
+
+
+@pytest.mark.parametrize("backend", INTERACTIVE_BACKENDS)
+@pytest.mark.parametrize(
+    "column,options,effect,marker",
+    [
+        ("OR", {}, 0.5, "triangle-down"),
+        ("OR", {}, 2.0, "triangle-up"),
+        ("or", {}, 1.0, "triangle-up"),
+        ("study_ratio", {"effect_null": 1.0}, 0.5, "triangle-down"),
+        ("beta", {}, 0.5, "triangle-up"),
+        ("beta", {}, -0.5, "triangle-down"),
+    ],
+)
+def test_phewas_effect_direction_is_relative_to_the_null(
+    backend, column, options, effect, marker
+):
+    frame = pd.DataFrame(
+        {
+            "phenotype": ["A", "B"],
+            "p_value": [0.1, 0.2],
+            column: pd.array([effect, pd.NA], dtype="Float64"),
+        }
+    )
+    fig = StatsPlotter(backend=backend).plot_phewas(
+        frame, "rs1", effect_col=column, **options
+    )
+    assert PROBES[backend].marker_symbols(fig) == {marker, "circle"}

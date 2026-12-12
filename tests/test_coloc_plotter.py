@@ -957,6 +957,16 @@ def test_coloc_matches_chromosome_and_position(coloc_gwas_df, eqtl_data):
         ColocPlotter().plot_coloc(gwas, eqtl.assign(chr="chr2"))
 
 
+@pytest.mark.parametrize(
+    "positions", [[np.nan] * 3, [0, 1, 2], [1, 2.5, 3], [1, 2, np.inf]]
+)
+def test_coloc_rejects_invalid_absolute_positions(positions):
+    gwas = pd.DataFrame({"chr": 1, "pos": positions, "p_gwas": [0.1, 0.01, 0.001]})
+    eqtl = gwas.rename(columns={"p_gwas": "p_eqtl"})
+    with pytest.raises(ValidationError, match="'pos'.*positive integers"):
+        ColocPlotter().plot_coloc(gwas, eqtl)
+
+
 @pytest.mark.parametrize("scoped", ["gwas", "eqtl"])
 def test_coloc_one_sided_single_chromosome_matches_position(
     coloc_gwas_df, eqtl_data, scoped

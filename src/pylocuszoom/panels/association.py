@@ -27,9 +27,13 @@ from ..config import ColumnConfig, DisplayConfig, LDConfig, RegionConfig
 from ..exceptions import ValidationError
 from ..logging import logger
 from ..schemas import Canonical, gwas_plot_spec
-from ..utils import filter_by_region
+from ..utils import _unused_column_name, filter_by_region
 from ..validation import check, resolve_column
-from ._shared import REGIONAL_LINE_ALPHA, add_significance_line
+from ._shared import (
+    REGIONAL_LINE_ALPHA,
+    add_significance_line,
+    set_regional_pvalue_ylim,
+)
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,7 @@ class AssociationInput:
     ld_reference_file: Optional[str]
     lead_index: Optional[int]
     label: Optional[str] = None
+    neglog10p_col: str = "neglog10p"
 
     @classmethod
     def prepare(
@@ -56,6 +61,8 @@ class AssociationInput:
         columns: ColumnConfig,
         ld: LDConfig,
         label: Optional[str] = None,
+        *,
+        lead_rows: Optional[pd.Index] = None,
     ) -> "AssociationInput":
         """Validate a caller's frame, select the region and resolve the lead.
 
@@ -80,13 +87,21 @@ class AssociationInput:
             chrom_col=columns.chrom_col,
             pos_col=columns.pos_col,
         )
-        data = prepare_pvalue_data(selected, columns.p_col, "regional")
+        neglog10p_col = _unused_column_name(selected.columns, "neglog10p")
+        data = prepare_pvalue_data(
+            selected, columns.p_col, "regional", out_col=neglog10p_col
+        )
+        # Lifted panels supply the row keys that came from the requested
+        # source position. Unrelated SNPs can land at the same target position.
+        from_lead = data.index.isin(lead_rows) if lead_rows is not None else True
         data = data.reset_index(drop=True)
         candidates = (
-            data if ld.lead_pos is None else data[data[columns.pos_col] == ld.lead_pos]
+            data
+            if ld.lead_pos is None
+            else data[(data[columns.pos_col] == ld.lead_pos) & from_lead]
         )
         lead_index = (
-            int(candidates["neglog10p"].idxmax()) if not candidates.empty else None
+            int(candidates[columns.p_col].idxmin()) if not candidates.empty else None
         )
         if ld.lead_pos is not None and lead_index is None:
             logger.warning(
@@ -94,7 +109,14 @@ class AssociationInput:
                 ld.lead_pos,
             )
         return cls(
-            data, columns, rs_col, ld.ld_col, ld.ld_reference_file, lead_index, label
+            data,
+            columns,
+            rs_col,
+            ld.ld_col,
+            ld.ld_reference_file,
+            lead_index,
+            label,
+            neglog10p_col,
         )
 
 
@@ -102,7 +124,7 @@ class AssociationInput:
 class AssociationPanel:
     """Prepared association panel and its presentation policy.
 
-    ``data`` already carries ``neglog10p`` and any merged LD column.
+    ``data`` already carries ``neglog10p_col`` and any merged LD column.
     ``ld_col`` and ``hover.snp_col`` are columns of ``data`` whenever they
     are not None.
     """
@@ -117,6 +139,7 @@ class AssociationPanel:
     lead_index: Optional[int]
     recomb_df: Optional[pd.DataFrame]
     hover: HoverConfig
+    neglog10p_col: str
     panel_label: Optional[str] = None
     add_ld_legend: bool = False
 
@@ -153,6 +176,7 @@ class AssociationPanel:
             ld_col=request.ld_col,
             lead_index=request.lead_index,
             recomb_df=recomb_df,
+            neglog10p_col=request.neglog10p_col,
             hover=HoverConfig(
                 snp_col=request.rs_col,
                 pos_col=request.columns.pos_col,
@@ -173,9 +197,9 @@ class AssociationPanel:
             backend, ax, self.genomewide_threshold, alpha=REGIONAL_LINE_ALPHA
         )
         backend.set_ylabel(ax, r"$-\log_{10}$ P")
-        y_max = df["neglog10p"].max()
-        if pd.notna(y_max) and y_max > 0:
-            backend.set_ylim(ax, 0, y_max * 1.15)
+        set_regional_pvalue_ylim(
+            backend, ax, df[self.neglog10p_col].max(), self.genomewide_threshold
+        )
         backend.set_xlim(ax, start, end)
 
         snp_col = self.hover.snp_col
@@ -195,7 +219,7 @@ class AssociationPanel:
                     region_span=end - start,
                 ),
                 pos_col=columns.pos_col,
-                neglog10p_col="neglog10p",
+                neglog10p_col=self.neglog10p_col,
                 rs_col=snp_col,
                 label_top_n=self.display.label_top_n,
             )
@@ -216,20 +240,20 @@ def _draw_association_points(
     """Draw association points, including LD and lead-SNP styling."""
     df = panel.data
     pos_col = panel.columns.pos_col
+    neglog10p_col = panel.neglog10p_col
     ld_col = panel.ld_col
     hover_builder = HoverDataBuilder(panel.hover)
 
     if ld_col is not None:
-        df = df.copy()
-        df["ld_bin"] = df[ld_col].apply(get_ld_bin)
         df = df.sort_values(ld_col, ascending=True, na_position="first")
+        bins = df[ld_col].apply(get_ld_bin)
         palette = get_ld_color_palette()
-        for bin_label in df["ld_bin"].unique():
-            bin_data = df[df["ld_bin"] == bin_label]
+        for bin_label in bins.unique():
+            bin_data = df[bins == bin_label]
             backend.scatter(
                 ax,
                 bin_data[pos_col],
-                bin_data["neglog10p"],
+                bin_data[neglog10p_col],
                 colors=palette[bin_label],
                 sizes=60,
                 edgecolor="black",
@@ -241,7 +265,7 @@ def _draw_association_points(
         backend.scatter(
             ax,
             df[pos_col],
-            df["neglog10p"],
+            df[neglog10p_col],
             colors=NO_DATA_COLOR,
             sizes=60,
             edgecolor="black",
@@ -255,7 +279,7 @@ def _draw_association_points(
         backend.scatter(
             ax,
             lead_snp[pos_col],
-            lead_snp["neglog10p"],
+            lead_snp[neglog10p_col],
             colors=LEAD_SNP_COLOR,
             sizes=120,
             marker="D",

@@ -6,16 +6,17 @@ Default backend providing static publication-quality plots.
 from typing import Any, List, Literal, Optional, Tuple, Union
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
-from ..colors import FOOTER_COLOR
+from ..colors import FOOTER_COLOR, LD_NA_COLOR
 from ..exceptions import ValidationError
 from . import register_backend
-from .composition import LegendEntry, cell_edges
+from .composition import LegendEntry, cell_edges, mb_tick_precision
 from .hover import HoverData
 
 # Side and bottom margins, as fractions of the figure. No caller has ever
@@ -469,8 +470,13 @@ class MatplotlibBackend:
 
     def format_xaxis_mb(self, ax: Axes) -> None:
         """Format x-axis to show megabase values."""
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x / 1e6:.2f}"))
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
+
+        def format_tick(value: float, _: int) -> str:
+            precision = mb_tick_precision(ax.viewLim.width / 6)
+            return f"{value / 1e6:.{precision}f}"
+
+        ax.xaxis.set_major_formatter(FuncFormatter(format_tick))
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
 
     def axvline(
         self,
@@ -607,13 +613,26 @@ class MatplotlibBackend:
         from matplotlib.colors import LinearSegmentedColormap
 
         cmap = LinearSegmentedColormap.from_list("ld_heatmap", cmap_colors, N=256)
+        values = np.ma.asarray(data, dtype=float)
+        mask = np.ma.getmaskarray(values)
+        missing = np.isnan(values.data) & ~mask
+        if missing.any():
+            # Matplotlib masks NaN automatically. Use the under colour for
+            # visible missing cells and leave the caller's mask transparent.
+            cmap = cmap.with_extremes(under=LD_NA_COLOR)
+            values = np.ma.array(
+                np.where(
+                    missing, vmin - (vmax - vmin or 1), np.maximum(values.data, vmin)
+                ),
+                mask=mask,
+            )
 
         x_edges = cell_edges(x_coords)
         y_edges = cell_edges(y_coords)
         mesh = ax.pcolormesh(
             [x_edges[0][0], *(right for _, right in x_edges)],
             [y_edges[0][0], *(right for _, right in y_edges)],
-            data,
+            values,
             cmap=cmap,
             vmin=vmin,
             vmax=vmax,

@@ -6,7 +6,7 @@ from typing import Any, Literal, Optional, Tuple
 import pandas as pd
 from scipy import stats
 
-from .._data import prepare_pvalue_data
+from .._data import absolute_positions, prepare_pvalue_data
 from ..backends.base import PlotBackend
 from ..backends.composition import (
     LD_LEGEND_TITLE,
@@ -55,7 +55,7 @@ def _project_coloc_input(
     ld_col: Optional[str] = None,
 ) -> pd.DataFrame:
     """Select roles from their declared source before any merge can rename them."""
-    roles = {"pos": pos_col, f"p_{name}": p_col}
+    roles = {f"p_{name}": p_col}
     for role, source, field, default in (
         (f"{name}_effect", effect_col, f"{name}_effect_col", None),
         ("ld", ld_col, "ld_col", None),
@@ -70,7 +70,12 @@ def _project_coloc_input(
         )
         if resolved is not None:
             roles[role] = resolved
-    projected = pd.DataFrame({role: df[source] for role, source in roles.items()})
+    projected = pd.DataFrame(
+        {
+            "pos": absolute_positions(df[pos_col], pos_col),
+            **{role: df[source] for role, source in roles.items()},
+        }
+    )
     return prepare_pvalue_data(
         projected, f"p_{name}", "coloc", out_col=f"neglog10_{name}"
     )

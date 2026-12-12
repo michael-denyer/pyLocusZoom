@@ -3,6 +3,7 @@
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pandas as pd
 import pytest
 
 from pylocuszoom._liftover import InMemoryLifter
@@ -68,6 +69,24 @@ class TestLoadRecombinationMap:
         """A species with no built-in source is told to supply its own maps."""
         with pytest.raises(FileNotFoundError, match="no built-in recombination maps"):
             load_recombination_map(1, species="feline", data_dir=str(tmp_path))
+
+    @pytest.mark.parametrize("species", ["human", "feline", None])
+    def test_managed_canine_cache_is_unavailable_to_other_species(
+        self, cache_home, species
+    ):
+        maps = cache_home / "recombination_maps"
+        maps.mkdir(parents=True)
+        (maps / "chr1_recomb.tsv").write_text("pos\trate\n100\t123\n200\t0\n")
+
+        assert load_recombination_map(1, species="dog").at[0, "rate"] == 123
+        with pytest.raises(
+            RecombinationMapNotFound, match="no built-in recombination maps"
+        ):
+            load_recombination_map(1, species=species)
+        assert (
+            load_recombination_map(1, species=species, data_dir=maps).at[0, "rate"]
+            == 123
+        )
 
     def test_loads_valid_map_file(self, tmp_path):
         """Should load and parse valid recombination map file."""
@@ -379,7 +398,23 @@ def test_a_lifted_map_is_sorted_by_its_new_positions(tmp_path):
     )
 
     assert frame["pos"].tolist() == [1_000, 5_000]
-    assert frame["rate"].tolist() == [0.6, 0.5]
+    assert pd.isna(frame["rate"].iloc[0])
+    assert frame["rate"].iloc[1] == 0.5
+
+
+def test_forward_liftover_does_not_bridge_a_dropped_boundary(tmp_path):
+    (tmp_path / "chr1_recomb.tsv").write_text(
+        "pos\trate\n100\t2\n200\t7\n300\t9\n400\t0\n"
+    )
+    lifter = InMemoryLifter({("chr1", 99): 199, ("chr1", 299): 399, ("chr1", 399): 499})
+
+    frame = get_recombination_rate_for_region(
+        1, 250, 450, data_dir=tmp_path, lifter=lifter
+    )
+
+    assert frame["pos"].tolist() == [200, 400, 500]
+    assert pd.isna(frame["rate"].iloc[0])
+    assert frame["rate"].iloc[1] == 9
 
 
 @pytest.mark.parametrize(

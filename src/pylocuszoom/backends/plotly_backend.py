@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from ..colors import FOOTER_COLOR
+from ..colors import FOOTER_COLOR, LD_NA_COLOR
 from ..exceptions import ValidationError
 from . import convert_latex_to_unicode, register_backend
 from ._coerce import (
@@ -144,6 +144,8 @@ class PlotlyBackend:
         width_px, height_px = pixels(figsize)
         column_widths = normalize_ratios(width_ratios)
         row_heights_norm = normalize_ratios(height_ratios)
+        # Reserve at least half of the drawing area for rows on tall grids.
+        vertical_spacing = min(0.08, 0.5 / max(1, n_rows - 1))
 
         fig = make_subplots(
             rows=n_rows,
@@ -151,7 +153,7 @@ class PlotlyBackend:
             column_widths=column_widths,
             row_heights=row_heights_norm,
             horizontal_spacing=0.08,
-            vertical_spacing=0.08,
+            vertical_spacing=vertical_spacing,
         )
 
         fig.update_layout(
@@ -806,9 +808,10 @@ class PlotlyBackend:
 
         fig, row, col = ax.fig, ax.row, ax.col
 
-        # Plotly leaves a cell empty for None, not NaN.
-        filled = np.ma.filled(np.ma.asarray(data).astype(float), np.nan)
-        z = np.where(np.isnan(filled), None, filled)
+        values = np.ma.asarray(data, dtype=float)
+        mask = np.ma.getmaskarray(values)
+        nan = np.isnan(values.data)
+        z = np.where(mask | nan, None, values.data)
 
         colorscale = [[0, cmap_colors[0]], [1, cmap_colors[1]]]
 
@@ -820,9 +823,27 @@ class PlotlyBackend:
                 colorscale=colorscale,
                 zmin=vmin,
                 zmax=vmax,
+                hoverongaps=False,
                 showscale=colorbar_label is not None,
                 colorbar=None if colorbar_label is None else dict(title=colorbar_label),
             ),
             row=row,
             col=col,
         )
+        missing = nan & ~mask
+        if missing.any():
+            fig.add_trace(
+                go.Heatmap(
+                    z=np.where(missing, 1, None).tolist(),
+                    x=x_coords,
+                    y=y_coords,
+                    colorscale=[[0, LD_NA_COLOR], [1, LD_NA_COLOR]],
+                    zmin=0,
+                    zmax=1,
+                    showscale=False,
+                    hoverongaps=False,
+                    hovertemplate="LD: NA<extra></extra>",
+                ),
+                row=row,
+                col=col,
+            )

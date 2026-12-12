@@ -227,13 +227,18 @@ def render_recombination_overlay(
     )
 
 
+def mb_tick_precision(step_bp: float) -> int:
+    """Decimal places needed to distinguish ticks at the given bp spacing."""
+    return max(2, math.ceil(math.log10(1e6 / max(1.0, step_bp))))
+
+
 def mb_tick_positions(
     x_min_bp: float, x_max_bp: float
 ) -> Tuple[List[float], List[str]]:
     """Tick positions and labels for a genomic axis labelled in megabases.
 
-    Tick spacing widens with the span so a region keeps a readable number of
-    ticks, from 0.1 Mb on a sub-megabase region to 5 Mb on a whole chromosome.
+    Narrow windows get a base-pair tick ladder, labelled to the required
+    precision in megabases. Wider views use the usual two decimal places.
 
     Args:
         x_min_bp: Left edge of the axis in base pairs.
@@ -242,6 +247,19 @@ def mb_tick_positions(
     Returns:
         Tuple of (tick positions in base pairs, tick labels in Mb).
     """
+    span_bp = x_max_bp - x_min_bp
+    if span_bp < 250_000:
+        target = max(1.0, span_bp / 5)
+        scale = 10 ** math.floor(math.log10(target))
+        step = next(
+            multiple * scale for multiple in (1, 2, 5, 10) if multiple * scale >= target
+        )
+        first = math.ceil(x_min_bp / step) * step
+        last = math.floor(x_max_bp / step) * step
+        positions = [float(tick) for tick in range(first, last + 1, step)]
+        precision = mb_tick_precision(step)
+        return positions, [f"{pos / 1e6:.{precision}f}" for pos in positions]
+
     x_min_mb, x_max_mb = x_min_bp / 1e6, x_max_bp / 1e6
     span_mb = x_max_mb - x_min_mb
     for limit, step in ((0.5, 0.1), (2, 0.25), (5, 0.5), (20, 2)):

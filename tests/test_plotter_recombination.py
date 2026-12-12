@@ -1,11 +1,12 @@
 """Tests for the recombination overlay in regional plots."""
 
+from dataclasses import dataclass
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
 
-from pylocuszoom import DisplayConfig, PanelInputs
+from pylocuszoom import DisplayConfig, LiftoverConfig, PanelInputs, ValidationError
 from pylocuszoom.exceptions import DataDownloadError
 from pylocuszoom.plotter import LocusZoomPlotter
 from tests.conftest import write_canine_map_set
@@ -17,6 +18,60 @@ def _skip_warnings(caught):
 
 class TestLocusZoomPlotterRecombination:
     """Tests for recombination data handling."""
+
+    @pytest.mark.parametrize(
+        "data, column",
+        [
+            ({"pos": [1_000_000, 2_000_000]}, "rate"),
+            ({"pos": ["near", "far"], "rate": [1, 0]}, "pos"),
+            ({"pos": [1_000_000, 2_000_000], "rate": ["high", "low"]}, "rate"),
+        ],
+    )
+    def test_supplied_map_validation(self, tiny_regional_gwas_df, data, column):
+        with pytest.raises(ValidationError, match=rf"(?s)recomb_df.*'{column}'"):
+            LocusZoomPlotter(species=None).plot(
+                tiny_regional_gwas_df,
+                chrom=1,
+                start=1_000_000,
+                end=2_000_000,
+                panels=PanelInputs(recomb_df=pd.DataFrame(data)),
+            )
+
+    def test_disabled_overlay_ignores_the_supplied_map(self, tiny_regional_gwas_df):
+        fig = LocusZoomPlotter(species=None).plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            display=DisplayConfig(show_recombination=False),
+            panels=PanelInputs(
+                recomb_df=pd.DataFrame({"pos": [1_000_000, 2_000_000], "rate": [1, 0]})
+            ),
+        )
+        assert len(fig.axes) == 1
+
+    def test_recombination_accepts_an_unhashable_lifter(
+        self, tiny_regional_gwas_df, tmp_path
+    ):
+        @dataclass
+        class Shift:
+            offset: int
+
+            def convert_coordinate(self, chrom, pos):
+                return [(chrom, pos + self.offset, "+", 1)]
+
+        (tmp_path / "chr1_recomb.tsv").write_text("pos\trate\n1000000\t2\n2000000\t0\n")
+        plotter = LocusZoomPlotter(species=None, recomb_data_dir=tmp_path)
+        fig = plotter.plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            liftover=LiftoverConfig(lifter=Shift(100), lift_recombination=True),
+        )
+        (line,) = fig.axes[1].get_lines()
+        assert list(line.get_xdata()) == [1_000_100, 2_000_100]
+        assert list(line.get_ydata()) == [2, 2]
 
     def test_caches_recombination_data(self, canine_plotter, tmp_path):
         """A region plotted twice reads its maps once."""

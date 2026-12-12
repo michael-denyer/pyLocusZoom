@@ -117,6 +117,14 @@ class MatplotlibProbe:
         """How many stacked panels the figure carries."""
         return len(self.panels(fig))
 
+    def heatmap_cell_color(self, fig, row, col):
+        """Visible color at a standalone heatmap cell, or None if blank."""
+        fig.canvas.draw()
+        (mesh,) = self.panels(fig)[0].collections
+        rows, cols = mesh.get_coordinates().shape[:2]
+        rgba = mesh.get_facecolors().reshape(rows - 1, cols - 1, 4)[row, col]
+        return _hex(rgba) if rgba[3] else None
+
     def xticks(self, fig, panel=0):
         """Tick positions and labels on one panel's x-axis."""
         ax = self.panels(fig)[panel]
@@ -292,6 +300,11 @@ class PlotlyProbe:
         """How many subplots the figure carries."""
         return len(self._axis_keys(fig, "xaxis"))
 
+    def panel_heights(self, fig):
+        """Height of each subplot, as a fraction of the figure drawing area."""
+        domains = [fig.layout[key].domain for key in self._axis_keys(fig, "yaxis")]
+        return [ymax - ymin for ymin, ymax in domains]
+
     def _xref(self, fig, panel):
         """The x reference a shape on ``panel`` carries, such as ``"x2"``."""
         key = self._axis_keys(fig, "xaxis")[panel]
@@ -359,6 +372,18 @@ class PlotlyProbe:
         """The x and y coordinates of the heatmap drawn on one panel."""
         trace = next(t for t in ax[0].data if hasattr(t, "z"))
         return list(trace.x), list(trace.y)
+
+    def heatmap_cell_color(self, fig, row, col):
+        """Visible color at a standalone heatmap cell, or None if blank."""
+        from plotly.colors import sample_colorscale, unlabel_rgb
+
+        for trace in reversed(fig.data):
+            if trace.type == "heatmap" and (value := trace.z[row][col]) is not None:
+                fraction = (value - trace.zmin) / (trace.zmax - trace.zmin)
+                scale = [list(pair) for pair in trace.colorscale]
+                rgb = sample_colorscale(scale, [fraction])[0]
+                return _hex(tuple(channel / 255 for channel in unlabel_rgb(rgb)))
+        return None
 
     def xticks(self, fig, panel=0):
         """Tick positions and labels on one panel's x-axis."""
@@ -618,6 +643,22 @@ class BokehProbe:
         source = rect.data_source.data
         return sorted(set(source["x"])), sorted(set(source["y"]))
 
+    def heatmap_cell_color(self, fig, row, col):
+        """Visible color at a standalone heatmap cell, or None if blank."""
+        renderer = self.panels(fig)[0].renderers[0]
+        mapper = renderer.glyph.fill_color.transform
+        source = renderer.data_source.data
+        for x, y, value in zip(source["x"], source["y"], source["value"]):
+            if (x, y) == (col, row):
+                if math.isnan(value):
+                    return _hex(mapper.nan_color)
+                fraction = (value - mapper.low) / (mapper.high - mapper.low)
+                index = min(
+                    int(fraction * len(mapper.palette)), len(mapper.palette) - 1
+                )
+                return _hex(mapper.palette[index])
+        return None
+
     def xticks(self, fig, panel=0):
         """Tick positions and labels on one panel's x-axis."""
         axis = self.panels(fig)[panel].xaxis[0]
@@ -711,6 +752,7 @@ class BokehProbe:
             if not (
                 isinstance(renderer, GlyphRenderer)
                 and isinstance(renderer.glyph, Scatter)
+                and renderer.visible
             ):
                 continue
             positions = _glyph_values(renderer, "x")
