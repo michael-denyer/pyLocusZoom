@@ -31,6 +31,33 @@ chr1_1001000_C_T_b38\tENSG00001\t0.01\t-0.3
         assert "effect_size" in df.columns
         assert df["effect_size"].iloc[0] == 0.5
 
+    @pytest.mark.parametrize("query", ["ensg001", "BRCA1", "phenotype.1"])
+    def test_gene_filter_matches_all_present_identifier_fields(self, tmp_path, query):
+        path = tmp_path / "gtex.txt"
+        path.write_text(
+            "gene_id\tgene_name\tphenotype_id\tvariant_id\tpval_nominal\n"
+            "ENSG001.2\tBRCA1\tphenotype.1\tchr1_100_A_G_b38\t0.01\n"
+            "ENSG002.1\t\tphenotype.2\tchr1_200_A_G_b38\t0.02\n"
+        )
+
+        df = load_gtex_eqtl(path, gene=query)
+
+        assert df["pos"].tolist() == [100]
+        assert df["gene"].tolist() == ["ENSG001.2"]
+        assert df["gene_name"].tolist() == ["BRCA1"]
+
+    def test_gene_filter_keeps_canonical_gene_alongside_aliases(self, tmp_path):
+        path = tmp_path / "gtex.txt"
+        path.write_text(
+            "gene\tgene_id\tgene_name\tvariant_id\tpval_nominal\n"
+            "primary\tENSG001.2\tBRCA1\tchr1_100_A_G_b38\t0.01\n"
+        )
+
+        df = load_gtex_eqtl(path, gene="BRCA1")
+
+        assert df["gene"].tolist() == ["primary"]
+        assert df["gene_id"].tolist() == ["ENSG001.2"]
+
 
 class TestEQTLCatalogueLoader:
     """Tests for eQTL Catalogue file loader."""

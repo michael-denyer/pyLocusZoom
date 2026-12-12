@@ -178,6 +178,11 @@ class TestGetNearestGene:
         result = get_nearest_gene(genes_df, chrom=2, pos=125000)
         assert result is None
 
+    def test_duplicate_row_labels_do_not_change_nearest_gene(self, genes_df):
+        genes_df.index = [0, 0, 0]
+
+        assert get_nearest_gene(genes_df, chrom=1, pos=225000) == "GENE_B"
+
     def test_handles_chr_prefix(self, genes_df):
         """Should handle 'chr' prefix in chromosome."""
         genes_with_prefix = genes_df.copy()

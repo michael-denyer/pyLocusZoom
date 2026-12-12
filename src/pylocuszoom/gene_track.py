@@ -90,8 +90,8 @@ def get_nearest_gene(
         return None
 
     # Return the closest gene (by midpoint distance)
-    nearby["dist"] = abs((nearby["start"] + nearby["end"]) / 2 - pos)
-    return nearby.loc[nearby["dist"].idxmin(), "gene_name"]
+    distances = abs((nearby["start"] + nearby["end"]) / 2 - pos)
+    return nearby["gene_name"].iloc[distances.argmin()]
 
 
 def filter_genes_by_region(

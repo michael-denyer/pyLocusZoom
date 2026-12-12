@@ -2,6 +2,7 @@
 
 import pytest
 
+from pylocuszoom import get_nearest_gene
 from pylocuszoom.loaders import (
     load_bed,
     load_ensembl_genes,
@@ -28,6 +29,26 @@ class TestBEDLoader:
 
         # "chr1" should become "1"
         assert df["chr"].iloc[0] == "1"
+
+    @pytest.mark.parametrize("has_header", [False, True])
+    def test_bed_intervals_use_one_based_inclusive_coordinates(
+        self, tmp_path, has_header
+    ):
+        path = tmp_path / "features.bed"
+        header = "chrom\tchromStart\tchromEnd\tname\n" if has_header else ""
+        path.write_text(
+            header + "chr1\t100\t200\tGENE\nchr1\t200\t200\tEMPTY\nchr2\t0\t1\tFIRST\n"
+        )
+
+        genes = load_bed(path, has_header=has_header)
+
+        assert genes[["gene_name", "start", "end"]].values.tolist() == [
+            ["GENE", 101, 200],
+            ["FIRST", 1, 1],
+        ]
+        assert get_nearest_gene(genes, "1", 100, window=0) is None
+        assert get_nearest_gene(genes, "1", 101, window=0) == "GENE"
+        assert get_nearest_gene(genes, "1", 200, window=0) == "GENE"
 
     def test_load_bed12_format(self, tmp_path):
         """Test BED12 format with extra columns doesn't break."""

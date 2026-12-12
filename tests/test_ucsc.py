@@ -15,6 +15,32 @@ from tests.reference_mocks import ok_response, refseq_payload, ros_cfam_gene_pay
 
 
 class TestUCSCGeneFetch:
+    @pytest.mark.parametrize("start", [1, 100])
+    def test_first_requested_base_is_included(self, start):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        transcript = {
+            "name": "NM_1",
+            "name2": "BOUNDARY",
+            "txStart": start - 1,
+            "txEnd": start,
+            "exonStarts": str(start - 1),
+            "exonEnds": str(start),
+        }
+
+        def response_for_window(url, *, params, **kwargs):
+            assert params["end"] == 200
+            rows = [transcript] if params["start"] == start - 1 else []
+            return ok_response({"ncbiRefSeq": rows})
+
+        with patch("pylocuszoom._http.requests.get", side_effect=response_for_window):
+            genes, exons = fetch_track_frames("canFam3", "1", start, 200)
+
+        assert genes[["gene_name", "start", "end"]].values.tolist() == [
+            ["BOUNDARY", start, start]
+        ]
+        assert exons[["start", "end"]].values.tolist() == [[start, start]]
+
     def test_transcripts_collapse_to_one_gene(self):
         """Two transcripts of one symbol become one row spanning both."""
         from pylocuszoom.ucsc import fetch_track_frames
@@ -114,6 +140,25 @@ class TestUCSCGeneFetch:
 
 
 class TestUCSCCaching:
+    def test_old_window_cache_is_refetched(self, tmp_path):
+        from pylocuszoom._gene_cache import save_annotations
+        from pylocuszoom._gene_source import empty_annotations
+        from pylocuszoom.reference_genes import get_genes_for_build
+        from pylocuszoom.ucsc import ucsc_source
+
+        start, end = 1_000_000, 1_200_000
+        save_annotations(empty_annotations(), tmp_path, "canFam3", "1", start, end)
+
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response(refseq_payload()),
+        ):
+            annotations = get_genes_for_build(
+                ucsc_source("canFam3"), 1, start, end, cache_dir=tmp_path
+            )
+
+        assert annotations.genes["gene_name"].tolist() == ["NFATC1"]
+
     def test_second_call_is_served_from_cache(self, tmp_path):
         from pylocuszoom.reference_genes import get_genes_for_build
         from pylocuszoom.ucsc import ucsc_source

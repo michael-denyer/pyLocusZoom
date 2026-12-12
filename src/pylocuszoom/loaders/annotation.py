@@ -15,6 +15,7 @@ from urllib.parse import unquote
 
 import pandas as pd
 
+from ..exceptions import LoaderValidationError
 from ..logging import logger
 from ..schemas import GENES_LOAD
 from ..utils import normalize_chrom_series
@@ -150,6 +151,8 @@ def load_bed(
     """Load gene annotations from BED file.
 
     Supports BED4+ format (chr, start, end, name, ...).
+    Converts the main interval to 1-based inclusive coordinates.
+    Zero-length intervals cover no bases and are omitted.
 
     Args:
         filepath: Path to BED file.
@@ -164,7 +167,12 @@ def load_bed(
     spec = replace(
         _BED_SPEC, read={**_BED_SPEC.read, "header": 0 if has_header else None}
     )
-    return _load_tabular(filepath, spec)
+    df = _load_tabular(filepath, spec)
+    if (df[["start", "end"]] % 1 != 0).any(axis=None):
+        raise LoaderValidationError("BED start and end must be finite whole numbers")
+    df = df[df["start"] < df["end"]].copy()
+    df["start"] += 1
+    return df
 
 
 def _ensembl_strand(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:

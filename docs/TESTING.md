@@ -25,8 +25,9 @@ Shared fixtures and Hypothesis profiles (`ci`, `dev`, `debug`) are defined in `t
 uv sync --extra dev --extra all
 ```
 
-The `dev` extra is all the suite needs: the PySpark tests use a stand-in frame
-that answers `toPandas()`, so `uv sync --extra dev` runs every test. CI also
+`uv sync --extra dev` installs the test tools and the default development
+group. That group includes LibCST and nbformat for notebook migration tests.
+The PySpark tests use a stand-in frame that answers `toPandas()`. CI also
 installs the `all` extra, which adds `pyspark`.
 
 ## Running Tests
@@ -116,6 +117,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Loaders | `tests/test_loaders.py` (dispatch, format detection, file paths), one `tests/test_loaders_<family>.py` per loader family |
 | Load-time column contract; the rule engine it runs on | `tests/test_validation_contract.py`; `tests/test_validation.py` |
 | `scripts/example_diff.sh` | `tests/test_example_diff_script.py` |
+| Config migration for notebooks | `tests/test_migrate_to_config_models.py` |
 | Suite structure: fixture schemas; documentation contracts (documented commands, the CODEMAP and USER_GUIDE public-API tables) | `tests/test_fixture_hygiene.py`; `tests/test_docs_contract.py` |
 
 `tests/figure_probes.py` is the one probe object per backend (`PROBES`). It translates panel count, tick labels, y-axis range, legend corner and swatch edges, horizontal and vertical lines, rectangles, region highlights, colour-bar titles, scatter marker positions, point alpha, font sizes, marker symbols and hover (values, and each tooltip's fields and number formats) into one vocabulary, and it is the only place in the suite that knows matplotlib's, plotly's or bokeh's figure internals. `marker_symbols`, `has_hover`, `hover_values`, `hover_fields`, `standalone_html` and `json_payload` exist only for the interactive backends. A matplotlib-only test may read the matplotlib `Figure` directly.

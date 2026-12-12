@@ -8,7 +8,7 @@ from typing import List, Optional
 
 import pandas as pd
 
-from .exceptions import FinemappingValidationError
+from .exceptions import FinemappingValidationError, ValidationError
 from .logging import logger
 from .schemas import Canonical, finemapping_plot_spec
 from .utils import filter_by_region
@@ -62,13 +62,29 @@ def get_credible_sets(
 
     Returns:
         Sorted list of unique credible set IDs (excluding 0/NA).
+
+    Raises:
+        FinemappingValidationError: If an assignment is not a whole number.
     """
     if cs_col not in df.columns:
         return []
     # Filter out variants not in a credible set (typically cs=0 or NA)
-    cs_values = df[cs_col].dropna()
+    cs_values = _normalize_credible_set_ids(df[cs_col]).dropna()
     cs_values = cs_values[cs_values != 0]
-    return sorted(cs_values.unique().tolist())
+    return sorted(int(cs_id) for cs_id in cs_values.unique())
+
+
+def _normalize_credible_set_ids(
+    values: pd.Series,
+    error_class: type[ValidationError] = FinemappingValidationError,
+) -> pd.Series:
+    """Convert whole-number assignments to integers while preserving missing IDs."""
+    try:
+        return values.astype("Int64")
+    except (TypeError, ValueError, OverflowError) as e:
+        raise error_class(
+            f"Credible set column '{values.name}' must contain integers or missing values"
+        ) from e
 
 
 def filter_by_credible_set(
@@ -91,7 +107,8 @@ def filter_by_credible_set(
             f"Cannot filter by credible set: column '{cs_col}' not found. "
             f"Available columns: {list(df.columns)}"
         )
-    return df[df[cs_col] == cs_id].copy()
+    assignments = _normalize_credible_set_ids(df[cs_col])
+    return df[assignments == cs_id].copy()
 
 
 def prepare_finemapping_for_plotting(

@@ -56,7 +56,7 @@ def _fetch_track(
             "genome": build.ucsc_genome,
             "track": UCSC_GENE_TRACK,
             "chrom": ucsc_name,
-            "start": start,
+            "start": start - 1,
             "end": end,
         },
         error_cls=UCSCAPIError,
@@ -224,6 +224,7 @@ def ucsc_source(build: str | GenomeBuild) -> GeneSource:
     return GeneSource(
         name="ucsc",
         cache_species=record.ucsc_genome,
-        build_token="",
+        # Earlier requests omitted features ending on the first requested base.
+        build_token="inclusive-region",
         fetch=lambda chrom, start, end: fetch_track_frames(record, chrom, start, end),
     )

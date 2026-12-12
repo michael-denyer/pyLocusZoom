@@ -16,6 +16,7 @@ from typing import Any, Optional, Union
 import pandas as pd
 
 from ..logging import logger
+from ..schemas import Canonical
 from ..utils import normalize_chrom_series
 from ..validation import ColumnSpec, check
 
@@ -69,10 +70,16 @@ def _first_present(df: pd.DataFrame, candidates: tuple[str, ...]) -> Optional[st
     return None
 
 
-def _filter_gene(df: pd.DataFrame, gene: str, mode: str) -> pd.DataFrame:
+def _filter_gene(df: pd.DataFrame, gene: str, spec: LoaderSpec) -> pd.DataFrame:
     """Filter eQTL rows to a gene by substring ("contains") or exact match."""
-    if mode == "contains":
-        return df[df["gene"].str.contains(gene, case=False, na=False, regex=False)]
+    if spec.gene_filter == "contains":
+        identifiers = df.filter(items=("gene", *spec.col_candidates.get("gene", ())))
+        matches = identifiers.apply(
+            lambda column: column.astype("string").str.contains(
+                gene, case=False, na=False, regex=False
+            )
+        )
+        return df[matches.any(axis="columns")]
     return df[df["gene"] == gene]
 
 
@@ -110,7 +117,18 @@ def _load_tabular(
     **out_cols: str,
 ) -> pd.DataFrame:
     """Load a tabular file per ``spec``: read, map, rename, transform, validate."""
-    df = pd.read_csv(filepath, **spec.read)
+    id_columns = {
+        Canonical.RS,
+        *spec.col_candidates.get(Canonical.RS, ()),
+        *(source for source, target in spec.col_map.items() if target == Canonical.RS),
+    }
+    # Byte values bypass pandas' text NA matching in converter output. Decode
+    # after parsing so literals such as "NA" survive only in variant ID columns.
+    converters = {column: str.encode for column in id_columns}
+    df = pd.read_csv(filepath, converters=converters, **spec.read)
+    for column in id_columns.intersection(df.columns):
+        values = df[column]
+        df[column] = values.str.decode("utf-8").mask(values == b"")
 
     col_map = {src: _resolve(dst, out_cols) for src, dst in spec.col_map.items()}
 
@@ -125,7 +143,7 @@ def _load_tabular(
         df = spec.transform(df, out_cols)
 
     if spec.gene_filter is not None and gene is not None and "gene" in df.columns:
-        df = _filter_gene(df, gene, spec.gene_filter)
+        df = _filter_gene(df, gene, spec)
 
     if spec.clean_chrom and "chr" in df.columns:
         df["chr"] = normalize_chrom_series(df["chr"])

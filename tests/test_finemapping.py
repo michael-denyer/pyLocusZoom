@@ -5,8 +5,10 @@ import pandas as pd
 import pytest
 
 from pylocuszoom import DisplayConfig, FinemappingInput, PanelInputs
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.backends.hover import HoverConfig
 from pylocuszoom.backends.matplotlib_backend import MatplotlibBackend
+from pylocuszoom.colors import NO_DATA_COLOR, get_credible_set_color
 from pylocuszoom.config import RegionConfig
 from pylocuszoom.finemapping import (
     FinemappingValidationError,
@@ -20,6 +22,7 @@ from pylocuszoom.panels.finemapping import FinemappingPanel
 from pylocuszoom.plotter import LocusZoomPlotter
 from pylocuszoom.schemas import finemapping_plot_spec
 from pylocuszoom.validation import check
+from tests.figure_probes import PROBES
 
 DRAW_REGION = RegionConfig(chrom=1, start=1, end=1_000_000)
 
@@ -113,6 +116,14 @@ class TestGetCredibleSets:
         df = pd.DataFrame({"pos": [1000, 2000], "pip": [0.5, 0.3]})
         result = get_credible_sets(df)
         assert result == []
+
+    def test_returns_integer_ids_when_an_assignment_is_missing(self):
+        df = pd.DataFrame({"cs": [2.0, None, 0.0, 1.0]})
+
+        ids = get_credible_sets(df)
+
+        assert ids == [1, 2]
+        assert all(isinstance(cs_id, int) for cs_id in ids)
 
 
 class TestFilterByCredibleSet:
@@ -305,6 +316,29 @@ class TestPlotterDelegation:
 
 class TestFinemappingManyCredibleSets:
     """Test fine-mapping plot with many credible sets cycles colors correctly."""
+
+    @pytest.mark.parametrize("backend_name", BUILTIN_BACKENDS)
+    def test_integral_and_missing_membership_have_distinct_colours(self, backend_name):
+        plotter = LocusZoomPlotter(species=None, backend=backend_name)
+        gwas = pd.DataFrame({"chr": 1, "pos": [100, 200], "p_value": [0.01, 0.001]})
+        results = pd.DataFrame(
+            {"chr": 1, "pos": [100, 200], "pip": [0.8, 0.2], "cs": [1.0, None]}
+        )
+
+        fig = plotter.plot(
+            gwas,
+            chrom=1,
+            start=50,
+            end=250,
+            display=DisplayConfig(show_recombination=False),
+            panels=PanelInputs(finemapping=FinemappingInput(data=results)),
+        )
+
+        probe = PROBES[backend_name]
+        assigned = probe.marker_x(fig, panel=1, color=get_credible_set_color(1))
+        # Bokeh includes an off-screen glyph for the legend swatch.
+        assert [x for x in assigned if 50 <= x <= 250] == [100]
+        assert probe.marker_x(fig, panel=1, color=NO_DATA_COLOR) == [200]
 
     def test_finemapping_12_credible_sets_cycle_the_palette(
         self, regional_plotter, small_regional_gwas_df

@@ -43,7 +43,7 @@ _GTEX_SPEC = LoaderSpec(
     read={"sep": "\t"},
     col_candidates={
         "p_value": ("pval_nominal", "p_value", "pvalue", "P"),
-        "gene": ("gene_id", "gene_name", "phenotype_id"),
+        "gene": ("gene", "gene_id", "gene_name", "phenotype_id"),
         "effect_size": ("slope", "beta", "effect_size"),
     },
     transform=_gtex_coordinates,
@@ -61,8 +61,8 @@ def load_gtex_eqtl(
 
     Derives chromosome and absolute position from the variant_id. Relative
     ``tss_distance`` alone is not an absolute coordinate and is rejected.
-    ``gene`` matches as a substring, so either an ENSG ID or a gene symbol works. See the module docstring for the
-    shared eQTL loader arguments and return value.
+    ``gene`` matches as a substring against the available gene identifiers.
+    See the module docstring for the shared eQTL loader arguments and return value.
 
     Example:
         >>> eqtl_df = load_gtex_eqtl("GTEx_Analysis.signif_pairs.txt.gz", gene="BRCA1")
