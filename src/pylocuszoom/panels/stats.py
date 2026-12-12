@@ -97,7 +97,7 @@ class PhewasPanel:
         if effect_col is not None:
             roles["effect"] = df[effect_col]
         scored = prepare_pvalue_data(
-            pd.DataFrame(roles),
+            pd.DataFrame(roles).reset_index(drop=True),
             Canonical.P,
             "phewas",
             source_p_col=p_col,

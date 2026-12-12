@@ -1,5 +1,6 @@
 """Shared intake for standalone and regional LD matrices."""
 
+from collections.abc import Iterable, Mapping
 from typing import List, Optional, Union
 
 import numpy as np
@@ -8,12 +9,21 @@ import pandas as pd
 from .exceptions import ValidationError
 
 
-def _snp_labels(axis: pd.Index, name: str) -> pd.Index:
+def _snp_labels(axis: Iterable, name: str) -> pd.Index:
     """CSV integer row IDs and text column IDs must compare the same way."""
-    if isinstance(axis, pd.MultiIndex) or axis.hasnans:
-        raise ValidationError(f"{name} must contain one non-null SNP ID per variant")
-    labels = axis.astype(str)
-    if not labels.is_unique or (labels.str.strip() == "").any():
+    if not pd.api.types.is_list_like(axis, allow_sets=False) or isinstance(
+        axis, (Mapping, pd.DataFrame)
+    ):
+        raise ValidationError(f"{name} must be an ordered sequence of SNP IDs")
+    values = []
+    for value in axis:
+        if not pd.api.types.is_scalar(value) or pd.isna(value):
+            raise ValidationError(
+                f"{name} must contain one non-null SNP ID per variant"
+            )
+        values.append(str(value))
+    labels = pd.Index(values)
+    if not labels.is_unique or any(not value.strip() for value in values):
         raise ValidationError(f"{name} must contain unique, nonempty SNP IDs")
     return labels
 
@@ -52,7 +62,15 @@ def prepare_ld_matrix(
         named_cols = not _positional(matrix.columns)
         if named_rows or named_cols:
             labels = rows if named_rows else cols
-        if not rows.equals(cols):
+        # A lone labelled axis describes both dimensions in their current
+        # order, even when its IDs happen to be a permutation of 0..n-1.
+        # Preserve alignment of sliced numeric ranges when inferring IDs.
+        numeric_ranges = (
+            snp_ids is None
+            and isinstance(matrix.index, pd.RangeIndex)
+            and isinstance(matrix.columns, pd.RangeIndex)
+        )
+        if (named_rows and named_cols or numeric_ranges) and not rows.equals(cols):
             order = cols.get_indexer(rows)
             if (order >= 0).all():
                 data = data[:, order]
@@ -61,12 +79,12 @@ def prepare_ld_matrix(
                 raise ValidationError("LD matrix row and column SNP IDs must match")
     if snp_ids is None:
         return data, rows.tolist()
-    if data.shape[0] != len(snp_ids):
+    supplied = _snp_labels(snp_ids, "snp_ids")
+    if data.shape[0] != len(supplied):
         raise ValidationError(
-            f"snp_ids length ({len(snp_ids)}) does not match matrix "
+            f"snp_ids length ({len(supplied)}) does not match matrix "
             f"dimension ({data.shape[0]})"
         )
-    supplied = _snp_labels(pd.Index(snp_ids), "snp_ids")
     if labels is not None and not labels.equals(supplied):
         raise ValidationError(
             "snp_ids must match the LD matrix SNP labels in row order"

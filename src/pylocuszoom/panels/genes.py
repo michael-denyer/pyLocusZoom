@@ -43,6 +43,10 @@ class _GeneRow:
 
 def _text(record: Any, column: str) -> str:
     value = getattr(record, column, "")
+    if not pd.api.types.is_scalar(value):
+        raise ValidationError(
+            f"Expected one value per row for {column!r} in gene annotations"
+        )
     return "" if pd.isna(value) else str(value)
 
 

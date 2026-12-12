@@ -128,6 +128,42 @@ class TestUCSCGeneFetch:
         assert exons["gene_name"].tolist() == [transcript["name"]] * 2
         assert exons["gene_id"].tolist() == [genes.iloc[0]["gene_id"]] * 2
 
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_same_symbol_keeps_distinct_loci_and_opposite_strands(self, reverse):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        rows = [
+            {
+                "name": f"NM_{i}",
+                "name2": "shared",
+                "strand": strand,
+                "txStart": start,
+                "txEnd": end,
+                "exonStarts": f"{exon},",
+                "exonEnds": f"{exon + 10},",
+            }
+            for i, (start, end, strand, exon) in enumerate(
+                [(10, 100, "+", 30), (20, 95, "-", 40), (200, 300, "+", 210)]
+            )
+        ]
+        if reverse:
+            rows.reverse()
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response({"ncbiRefSeq": rows}),
+        ):
+            genes, exons = fetch_track_frames("canFam3", "1", 1, 400)
+        assert genes[["start", "end", "strand"]].values.tolist() == [
+            [11, 100, "+"],
+            [21, 95, "-"],
+            [201, 300, "+"],
+        ]
+        assert exons[["start", "end", "strand"]].values.tolist() == [
+            [31, 40, "+"],
+            [41, 50, "-"],
+            [211, 220, "+"],
+        ]
+
     def test_api_error_raises(self):
         """A service failure stays distinct from an empty region."""
         import requests

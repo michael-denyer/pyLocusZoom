@@ -216,6 +216,7 @@ def _exon_record(feature: dict, chrom_str: str, gene: dict) -> dict:
         "transcript_id": feature.get("Parent", ""),
         "assembly": str(feature.get("assembly_name", "")),
         "gene_id": gene["gene_id"],
+        "strand": gene["strand"],
     }
 
 

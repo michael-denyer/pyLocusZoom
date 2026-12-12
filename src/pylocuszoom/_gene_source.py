@@ -36,6 +36,7 @@ EXON_COLUMNS = (
     "transcript_id",
     "assembly",
     "gene_id",
+    "strand",
 )
 
 # An identifier such as "001" or "NA" is literal text in the source.

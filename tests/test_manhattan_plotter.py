@@ -13,6 +13,12 @@ from tests.figure_probes import PROBES
 class TestManhattanPlotter:
     """Tests for the ManhattanPlotter class."""
 
+    @pytest.mark.parametrize("column", ["group", "p_value"])
+    def test_categorical_manhattan_requires_one_column_per_role(self, column):
+        frame = pd.DataFrame([["A", 0.1, 0.2]], columns=["group", "p_value", column])
+        with pytest.raises(ValidationError, match=column):
+            ManhattanPlotter().plot_manhattan(frame, category_col="group")
+
     @pytest.fixture
     def canine_manhattan_plotter(self):
         """Create a ManhattanPlotter instance."""

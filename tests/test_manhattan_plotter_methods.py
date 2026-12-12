@@ -31,16 +31,29 @@ def _texts(ax):
 class TestPlotManhattan:
     """Tests for plot_manhattan method."""
 
-    @pytest.mark.parametrize("column", ["group", "p_value"])
-    def test_categorical_manhattan_requires_one_column_per_role(self, column):
-        frame = pd.DataFrame([["A", 0.1, 0.2]], columns=["group", "p_value", column])
-        with pytest.raises(ValidationError, match=column):
-            ManhattanPlotter().plot_manhattan(frame, category_col="group")
-
-    def test_categorical_labels_preserve_text_when_one_column_serves_two_roles(self):
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_categorical_labels_preserve_text_when_one_column_serves_two_roles(
+        self, backend
+    ):
         frame = pd.DataFrame({"p_value": ["0.10", "0.1"]}, index=[7, 7])
-        fig = ManhattanPlotter().plot_manhattan(frame, category_col="p_value")
-        assert PROBES["matplotlib"].xticks(fig)[1] == ["0.1", "0.10"]
+        fig = ManhattanPlotter(backend=backend).plot_manhattan(
+            frame, category_col="p_value"
+        )
+        assert PROBES[backend].xticks(fig)[1] == ["0.1", "0.10"]
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    @pytest.mark.parametrize("extra", ["neglog10p", "_cat_str", "_x_pos"])
+    def test_unused_duplicate_fields_do_not_affect_categories(self, backend, extra):
+        frame = pd.DataFrame(
+            [["A", 0.1, 5, 6], ["B", 0.01, 7, 8]],
+            columns=["group", "p_value", extra, extra],
+            index=pd.Index([4, 4], name="_cat_str"),
+        )
+        fig = ManhattanPlotter(backend=backend).plot_manhattan(
+            frame, category_col="group"
+        )
+        assert PROBES[backend].xticks(fig)[1] == ["A", "B"]
+        assert [y for _, y in PROBES[backend].marker_points(fig)] == [1.0, 2.0]
 
     @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
     def test_category_labels_survive_score_and_position_calculation(self, backend):

@@ -4,20 +4,32 @@ import pandas as pd
 import pytest
 
 from pylocuszoom import PheWASValidationError, StatsPlotter
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.utils import ValidationError
 from tests.figure_probes import INTERACTIVE_BACKENDS, PROBES
 
 
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
 @pytest.mark.parametrize("column", ["neglog10p", "_group", "_marker", "y_pos"])
-def test_phewas_phenotype_survives_derived_columns(column):
+def test_phewas_phenotype_survives_derived_columns(backend, column):
     frame = pd.DataFrame(
         {column: ["alpha", "beta"], "p_value": [0.1, 0.01]}, index=[7, 7]
     )
-    fig = StatsPlotter().plot_phewas(frame, "rs1", phenotype_col=column)
-    assert [tick.get_text() for tick in fig.axes[0].get_yticklabels()] == [
-        "beta",
-        "alpha",
-    ]
+    fig = StatsPlotter(backend=backend).plot_phewas(frame, "rs1", phenotype_col=column)
+    assert PROBES[backend].ytick_labels(fig) == ["beta", "alpha"]
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("index_name", ["p_value", "category", "_group"])
+def test_phewas_named_row_index_does_not_override_roles(backend, index_name):
+    frame = pd.DataFrame(
+        {"id": ["alpha", "beta"], "pval": [0.1, 0.01], "group": ["g", "g"]},
+        index=pd.Index([3, 3], name=index_name),
+    )
+    fig = StatsPlotter(backend=backend).plot_phewas(
+        frame, "rs1", phenotype_col="id", category_col="group", p_col="pval"
+    )
+    assert PROBES[backend].ytick_labels(fig) == ["beta", "alpha"]
 
 
 def test_phewas_rejects_an_ambiguous_effect_column():

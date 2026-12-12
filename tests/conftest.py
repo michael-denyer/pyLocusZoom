@@ -409,6 +409,30 @@ def stats_plotter():
 
 
 @pytest.fixture
+def coloc_gwas_df():
+    """Create sample GWAS data with 5 SNPs."""
+    return pd.DataFrame(
+        {
+            "pos": [1000, 2000, 3000, 4000, 5000],
+            "p_gwas": [1e-8, 1e-6, 1e-4, 0.01, 0.1],
+            "rs": ["rs1", "rs2", "rs3", "rs4", "rs5"],
+        }
+    )
+
+
+@pytest.fixture
+def eqtl_data():
+    """Create sample eQTL data with 5 overlapping SNPs."""
+    return pd.DataFrame(
+        {
+            "pos": [1000, 2000, 3000, 4000, 5000],
+            "p_eqtl": [1e-7, 1e-5, 1e-3, 0.02, 0.15],
+            "rs": ["rs1", "rs2", "rs3", "rs4", "rs5"],
+        }
+    )
+
+
+@pytest.fixture
 def fake_plink(tmp_path):
     """Drive LD tests through the real PLINK boundary: subprocess plus its files.
 
@@ -426,12 +450,17 @@ def fake_plink(tmp_path):
         bfile.with_suffix(suffix).write_bytes(b"")
 
     def plink_writes(ld_body, returncode=0, stderr="", *, snplist=None):
+        """Supply a fixed snplist or derive it from the run's actual extract file."""
+
         def fake_run(cmd, **kwargs):
             out_prefix = cmd[cmd.index("--out") + 1]
             if ld_body is not None:
                 pathlib.Path(f"{out_prefix}.ld").write_text(ld_body)
             if snplist is not None:
-                pathlib.Path(f"{out_prefix}.snplist").write_text(snplist)
+                ids = snplist
+                if callable(snplist):
+                    ids = snplist(pathlib.Path(cmd[cmd.index("--extract") + 1]))
+                pathlib.Path(f"{out_prefix}.snplist").write_text(ids)
             return subprocess.CompletedProcess(cmd, returncode, "", stderr)
 
         return patch("subprocess.run", side_effect=fake_run)

@@ -234,19 +234,13 @@ def test_second_region_cannot_reuse_a_previous_matrix(
 
 
 def test_overlapping_runs_keep_their_own_inputs_and_outputs(tmp_path, fake_plink):
-    bfile, _ = fake_plink
+    bfile, plink_writes = fake_plink
     parent = tmp_path / "saved runs.v1"
     both_started = Barrier(2, timeout=10)
 
-    def fake_run(cmd, *, cwd, **kwargs):
+    def echo_selection(snps):
         both_started.wait()
-        snps = Path(cmd[cmd.index("--extract") + 1])
-        prefix = Path(cmd[cmd.index("--out") + 1])
-        assert snps.parent == prefix.parent == Path(cwd)
-        assert prefix.parent.parent == parent
-        Path(f"{prefix}.snplist").write_text(snps.read_text())
-        Path(f"{prefix}.ld").write_text("1 0.5\n0.5 1\n")
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return snps.read_text()
 
     def run(ids):
         _, found = calculate_pairwise_ld(
@@ -259,12 +253,18 @@ def test_overlapping_runs_keep_their_own_inputs_and_outputs(tmp_path, fake_plink
         return found
 
     lists = [["rs1", "rs2"], ["rs3", "rs4"]]
-    with patch("subprocess.run", side_effect=fake_run), ThreadPoolExecutor(2) as pool:
+    with (
+        plink_writes("1 0.5\n0.5 1\n", snplist=echo_selection),
+        ThreadPoolExecutor(2) as pool,
+    ):
         assert list(pool.map(run, lists)) == lists
-    assert (
-        sorted(path.read_text().splitlines() for path in parent.glob("*/snp_list.txt"))
-        == lists
-    )
+    saved = sorted(parent.glob("*/snp_list.txt"))
+    assert sorted(path.read_text().splitlines() for path in saved) == lists
+    for selection in saved:
+        assert (
+            selection.parent / "pairwise_ld.snplist"
+        ).read_text() == selection.read_text()
+        assert (selection.parent / "pairwise_ld.ld").exists()
 
 
 class TestCalculatePairwiseLd:
@@ -324,11 +324,10 @@ class TestCalculatePairwiseLd:
         )
         with plink_writes(
             None, returncode=1, stderr="error", snplist="rs1\nrs2\nrs3\n"
-        ) as failed:
+        ):
             with pytest.raises(PlinkError, match="exit code 1"):
                 run()
-        cmd = failed.call_args.args[0]
-        snps = Path(cmd[cmd.index("--extract") + 1])
+        (snps,) = tmp_path.rglob("snp_list.txt")
         assert snps.read_text().splitlines() == ["rs1", "rs2", "rs3"]
         with (
             plink_writes("1 0 0\n0 1 0\n0 0 1\n"),
@@ -340,7 +339,7 @@ class TestCalculatePairwiseLd:
     def test_region_mode_returns_every_snp_plink_kept(self, tmp_path, fake_plink):
         """Given a region and no SNP list, the result is whatever PLINK retained."""
         bfile, plink_writes = fake_plink
-        with plink_writes("1.0\t0.70\n0.70\t1.0", snplist="rs1\nrs2") as run:
+        with plink_writes("1.0\t0.70\n0.70\t1.0", snplist="rs1\nrs2"):
             matrix, snp_ids = calculate_pairwise_ld(
                 bfile,
                 chrom=1,
@@ -352,7 +351,6 @@ class TestCalculatePairwiseLd:
             )
         assert snp_ids == ["rs1", "rs2"]
         assert matrix.loc["rs1", "rs2"] == 0.70
-        assert "--extract" not in run.call_args.args[0]
         assert not list(tmp_path.rglob("snp_list.txt"))
 
     def test_raises_validation_error_for_missing_snps(self, tmp_path, fake_plink):

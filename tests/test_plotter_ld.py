@@ -595,8 +595,9 @@ def test_regional_heatmap_rejects_ids_that_swap_snp_pairs(backend):
         )
 
 
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
 @pytest.mark.parametrize("labelled", [False, True])
-def test_regional_heatmap_sorts_coordinates_and_matrix_together(labelled):
+def test_regional_heatmap_sorts_coordinates_and_matrix_together(backend, labelled):
     frame = pd.DataFrame(
         {
             "chr": 1,
@@ -609,7 +610,7 @@ def test_regional_heatmap_sorts_coordinates_and_matrix_together(labelled):
     if labelled:
         matrix.index = matrix.columns = ["c", "a", "b"]
         matrix = matrix[["b", "c", "a"]]
-    fig = LocusZoomPlotter(species=None, backend="bokeh").plot(
+    fig = LocusZoomPlotter(species=None, backend=backend).plot(
         frame,
         chrom=1,
         start=1,
@@ -619,17 +620,14 @@ def test_regional_heatmap_sorts_coordinates_and_matrix_together(labelled):
             ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=["c", "a", "b"])
         ),
     )
-    cells = fig.children[-1].renderers[0].data_source.data
-    bounds = [(x - w / 2, x + w / 2) for x, w in zip(cells["x"], cells["w"])]
-    assert bounds == [
-        (50, 150),
-        (50, 150),
-        (150, 600),
-        (50, 150),
-        (150, 600),
-        (600, 1400),
+    assert PROBES[backend].ld_cells(fig, panel=1) == [
+        (50, 150, 0.8),
+        (50, 150, 0.3),
+        (150, 600, 0.7),
+        (50, 150, 0.1),
+        (150, 600, 0.2),
+        (600, 1400, 0.9),
     ]
-    assert cells["value"] == [0.8, 0.3, 0.7, 0.1, 0.2, 0.9]
 
 
 def test_regional_heatmap_rejects_duplicate_genomic_coordinates():

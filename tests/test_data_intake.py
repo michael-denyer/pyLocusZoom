@@ -64,7 +64,9 @@ def test_entry_points_keep_the_same_survivors(entry_point, family):
 
     result = entry_point(raw)
 
-    assert result["pos"].tolist() == expected["pos"].tolist()
+    # Both projections retain source indices. Only genomic plots use positions.
+    assert result.index.tolist() == expected.index.tolist()
+    assert result["p_value"].tolist() == expected["p_value"].tolist()
 
 
 def test_qq_excludes_exact_zero_pvalues():

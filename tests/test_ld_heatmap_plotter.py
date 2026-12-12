@@ -424,26 +424,40 @@ def test_heatmap_rejects_mismatched_snp_labels(small_ld_matrix):
         LDHeatmapPlotter().plot_ld_heatmap(matrix)
 
 
-@pytest.mark.parametrize("ids", [["a", "a"], ["a", None], ["a", ""], [1, "1"]])
+@pytest.mark.parametrize(
+    "ids",
+    [["a", "a"], ["a", None], ["a", ""], [1, "1"], "ab", [["a"], ["b"]], {"a", "b"}],
+)
 def test_positional_matrix_needs_distinct_nonempty_ids(ids):
     with pytest.raises(ValidationError, match="snp_ids"):
         LDHeatmapPlotter().plot_ld_heatmap(np.eye(2), snp_ids=ids)
 
 
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
 @pytest.mark.parametrize("axis", ["index", "columns"])
-def test_explicit_ids_must_agree_with_a_single_labelled_axis(small_ld_matrix, axis):
-    ids = list(small_ld_matrix.index)
-    matrix = small_ld_matrix.set_axis(pd.RangeIndex(3), axis=axis)
-    plotter = LDHeatmapPlotter()
+@pytest.mark.parametrize("ids", [["rs1", "rs2", "rs3"], ["2", "0", "1"]])
+def test_explicit_ids_must_agree_with_a_single_labelled_axis(
+    small_ld_matrix, axis, backend, ids
+):
+    matrix = pd.DataFrame(small_ld_matrix.to_numpy()).set_axis(ids, axis=axis)
+    plotter = LDHeatmapPlotter(backend=backend)
     with pytest.raises(ValidationError, match="snp_ids.*order"):
-        plotter.plot_ld_heatmap(matrix, ids[::-1])
-    assert tick_labels(plotter.plot_ld_heatmap(matrix, ids)) == (ids, ids)
+        plotter.plot_ld_heatmap(matrix, ["0", "1", "2"])
+    fig = plotter.plot_ld_heatmap(matrix, ids)
+    probe = PROBES[backend]
+    assert probe.xticks(fig)[1] == probe.ytick_labels(fig) == ids
+    assert [v for _, _, v in probe.ld_cells(fig)] == [1, 0.8, 1, 0.5, 0.6, 1]
 
 
-def test_heatmap_keeps_default_row_numbers_without_explicit_ids(small_ld_matrix):
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_heatmap_keeps_default_row_numbers_without_explicit_ids(
+    small_ld_matrix, backend
+):
     matrix = small_ld_matrix.reset_index(drop=True)
     labels = ["0", "1", "2"]
-    assert tick_labels(LDHeatmapPlotter().plot_ld_heatmap(matrix)) == (labels, labels)
+    fig = LDHeatmapPlotter(backend=backend).plot_ld_heatmap(matrix)
+    probe = PROBES[backend]
+    assert probe.xticks(fig)[1] == probe.ytick_labels(fig) == labels
 
 
 def test_explicit_integer_labels_cannot_be_swapped_like_default_positions():
@@ -452,9 +466,14 @@ def test_explicit_integer_labels_cannot_be_swapped_like_default_positions():
         LDHeatmapPlotter().plot_ld_heatmap(labelled, ["1", "0"])
 
 
-def test_labelled_matrix_aligns_columns_before_applying_explicit_ids(small_ld_matrix):
-    plotter = LDHeatmapPlotter()
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_labelled_matrix_aligns_columns_before_applying_explicit_ids(
+    small_ld_matrix, backend
+):
+    plotter = LDHeatmapPlotter(backend=backend)
     ids = list(small_ld_matrix.index)
-    expected = drawn_cells(plotter.plot_ld_heatmap(small_ld_matrix))
-    actual = drawn_cells(plotter.plot_ld_heatmap(small_ld_matrix.iloc[:, ::-1], ids))
-    np.testing.assert_allclose(actual, expected, equal_nan=True)
+    expected = PROBES[backend].ld_cells(plotter.plot_ld_heatmap(small_ld_matrix))
+    actual = PROBES[backend].ld_cells(
+        plotter.plot_ld_heatmap(small_ld_matrix.iloc[:, ::-1], ids)
+    )
+    assert actual == expected

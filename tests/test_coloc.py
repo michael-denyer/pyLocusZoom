@@ -1,5 +1,6 @@
 """Column and coordinate pairing contracts for colocalization plots."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -22,13 +23,14 @@ def test_coloc_rejects_ambiguous_pairs_after_normalization(backend, left, right)
         ColocPlotter(backend=backend).plot_coloc(gwas, eqtl)
 
 
-def test_coloc_only_requires_unique_pairs_at_shared_coordinates():
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_coloc_only_requires_unique_pairs_at_shared_coordinates(backend):
     gwas = pd.DataFrame(
         {"chr": [1, 2, 3, 3], "pos": 100, "p_gwas": [1e-6, 1e-9, 1e-7, 1e-8]}
     )
     eqtl = pd.DataFrame({"chr": ["chr2", "chr1"], "pos": 100, "p_eqtl": [1e-4, 1e-3]})
-    fig = ColocPlotter().plot_coloc(gwas, eqtl)
-    assert PROBES["matplotlib"].marker_points(fig) == [(6, 3), (9, 4)]
+    fig = ColocPlotter(backend=backend).plot_coloc(gwas, eqtl)
+    assert PROBES[backend].marker_points(fig) == [(6, 3), (9, 4)]
 
 
 def test_coloc_position_only_rejects_duplicates_even_without_correlation():
@@ -40,13 +42,14 @@ def test_coloc_position_only_rejects_duplicates_even_without_correlation():
         )
 
 
-def test_coloc_one_sided_chromosome_is_normalized_and_non_null():
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_coloc_one_sided_chromosome_is_normalized_and_non_null(backend):
     gwas = pd.DataFrame(
         {"chr": ["1", "chr1"], "pos": [100, 200], "p_gwas": [1e-6, 1e-9]}
     )
     eqtl = pd.DataFrame({"pos": [100, 200], "p_eqtl": [1e-3, 1e-4]})
-    fig = ColocPlotter().plot_coloc(gwas, eqtl)
-    assert PROBES["matplotlib"].marker_points(fig) == [(6, 3), (9, 4)]
+    fig = ColocPlotter(backend=backend).plot_coloc(gwas, eqtl)
+    assert PROBES[backend].marker_points(fig) == [(6, 3), (9, 4)]
     with pytest.raises(ValidationError, match="non-null chromosome"):
         ColocPlotter().plot_coloc(gwas.assign(chr=None), eqtl)
 
@@ -56,6 +59,58 @@ def test_coloc_cannot_highlight_a_lead_id_at_multiple_shared_coordinates():
     eqtl = pd.DataFrame({"pos": [100, 200], "p_eqtl": [1e-3, 1e-4]})
     with pytest.raises(ValidationError, match="lead_snp.*same.*multiple"):
         ColocPlotter().plot_coloc(gwas, eqtl, config=ColocConfig(lead_snp="same"))
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_coloc_matches_chromosome_and_position(coloc_gwas_df, eqtl_data, backend):
+    gwas = coloc_gwas_df.assign(chr=1)
+    eqtl = eqtl_data.assign(chr=["chr2", "chr1", "chr2", "chr2", "chr2"])
+    fig = ColocPlotter(backend=backend).plot_coloc(gwas, eqtl)
+    np.testing.assert_allclose(PROBES[backend].marker_points(fig), [[6, 5]])
+
+    with pytest.raises(ValidationError, match="overlap"):
+        ColocPlotter().plot_coloc(gwas, eqtl.assign(chr="chr2"))
+
+
+@pytest.mark.parametrize(
+    "positions", [[np.nan] * 3, [0, 1, 2], [1, 2.5, 3], [1, 2, np.inf]]
+)
+def test_coloc_rejects_invalid_absolute_positions(positions):
+    gwas = pd.DataFrame({"chr": 1, "pos": positions, "p_gwas": [0.1, 0.01, 0.001]})
+    eqtl = gwas.rename(columns={"p_gwas": "p_eqtl"})
+    with pytest.raises(ValidationError, match="'pos'.*positive integers"):
+        ColocPlotter().plot_coloc(gwas, eqtl)
+
+
+@pytest.mark.parametrize("scoped", ["gwas", "eqtl"])
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_coloc_one_sided_single_chromosome_matches_position(
+    coloc_gwas_df, eqtl_data, scoped, backend
+):
+    plotter = ColocPlotter(backend=backend)
+    probe = PROBES[backend]
+    expected = plotter.plot_coloc(coloc_gwas_df, eqtl_data)
+    gwas = coloc_gwas_df.assign(chr=1) if scoped == "gwas" else coloc_gwas_df
+    eqtl = eqtl_data.assign(chr=1) if scoped == "eqtl" else eqtl_data
+    fig = plotter.plot_coloc(gwas, eqtl)
+    np.testing.assert_allclose(probe.marker_points(fig), probe.marker_points(expected))
+
+
+@pytest.mark.parametrize("scoped", ["gwas", "eqtl"])
+def test_coloc_rejects_one_sided_multi_chromosome(coloc_gwas_df, eqtl_data, scoped):
+    chroms = [1, 1, 2, 2, 2]
+    gwas = coloc_gwas_df.assign(chr=chroms) if scoped == "gwas" else coloc_gwas_df
+    eqtl = eqtl_data.assign(chr=chroms) if scoped == "eqtl" else eqtl_data
+    with pytest.raises(ValidationError, match="chromosome"):
+        ColocPlotter().plot_coloc(gwas, eqtl)
+
+
+def test_coloc_custom_chromosome_column_required_on_both(coloc_gwas_df, eqtl_data):
+    gwas = coloc_gwas_df.assign(chrom=1)
+    with pytest.raises(ValidationError, match="'chrom'"):
+        ColocPlotter().plot_coloc(
+            gwas, eqtl_data, config=ColocConfig(chrom_col="chrom")
+        )
 
 
 @pytest.fixture

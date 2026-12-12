@@ -83,11 +83,19 @@ class TestSuppliedExons:
         with pytest.raises(ValidationError, match="gene_id"):
             self._bands("matplotlib", genes, exons)
 
-    def test_missing_id_uses_strand_and_unknown_id_never_falls_back(self, genes):
+    def test_parent_ids_must_be_scalar(self, genes):
+        exons = genes.iloc[:1].assign(start=50, end=80, gene_id=[["g1", "g2"]])
+        with pytest.raises(ValidationError, match="gene_id"):
+            self._bands("matplotlib", genes, exons)
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_missing_id_uses_strand_and_unknown_id_never_falls_back(
+        self, backend, genes
+    ):
         exons = genes.iloc[:2].assign(
             gene_id=[pd.NA, "other"], start=[141, 270], end=[145, 280]
         )
-        assert self._bands("matplotlib", genes, exons) == [
+        assert self._bands(backend, genes, exons) == [
             (140, 290, 0.3),
             (141, 145, -0.05),
         ]

@@ -411,23 +411,23 @@ def prepare_categorical_data(
         palette: Category colours, or None for the default palette.
 
     Returns:
-        The frame with ``_cat_str``, ``_cat_idx``, ``_x_pos``, ``neglog10p``
+        The frame with ``p_value``, ``_cat_str``, ``_cat_idx``, ``_x_pos``, ``neglog10p``
         and ``_color`` columns, and its :class:`CategoryLayout`.
     """
     resolve_column(df, category_col, parameter="category_col")
     resolve_column(df, p_col, parameter="p_col")
 
-    # Preserve the original category text even if it doubles as the p-value.
-    category = _unused_column_name(df.columns, "_cat_str")
+    # Project before scoring so category text survives even if it doubles as p.
+    roles = {"_cat_str": df[category_col], Canonical.P: df[p_col]}
     result = prepare_pvalue_data(
-        df.assign(**{category: df[category_col]}),
-        p_col,
+        pd.DataFrame(roles),
+        Canonical.P,
         "genome-wide",
         on_empty=ALL_PVALUES_INVALID.format(p_col=p_col),
     )
 
     result["_cat_str"] = (
-        result.pop(category)
+        result["_cat_str"]
         .astype(object)
         .map(lambda value: "Uncategorised" if pd.isna(value) else str(value))
     )

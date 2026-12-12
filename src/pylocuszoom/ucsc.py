@@ -74,14 +74,8 @@ def _is_coding(row: dict) -> bool:
     return str(row.get("name", "")).startswith(_CODING_PREFIXES)
 
 
-def _gene_symbol(row: dict) -> str:
-    """Use the same RefSeq group key for the gene and each of its exons."""
-    return row.get("name2") or row.get("name") or ""
-
-
-def _gene_record(row: dict, chrom_str: str, assembly: str) -> dict:
-    """Seed a gene row from the first transcript carrying its symbol."""
-    symbol = _gene_symbol(row)
+def _gene_record(row: dict, chrom_str: str, assembly: str, symbol: str) -> dict:
+    """Seed a locus from the first overlapping transcript on this strand."""
     return {
         "chr": chrom_str,
         "start": int(row.get("txStart", 0)) + 1,
@@ -94,90 +88,65 @@ def _gene_record(row: dict, chrom_str: str, assembly: str) -> dict:
     }
 
 
-def _exon_record(
-    row: dict,
-    chrom_str: str,
-    assembly: str,
-    exon_start: str = "0",
-    exon_end: str = "0",
-    index: int = 0,
-) -> dict:
-    """Build one exon row from a transcript row and one exon's coordinates."""
+def _transcript_exons(row: dict, gene: dict) -> list[dict]:
+    """Copy the parent chosen for this transcript, including its fallback name."""
+    starts = str(row.get("exonStarts", "")).strip(",")
+    ends = str(row.get("exonEnds", "")).strip(",")
+    if not starts or not ends:
+        return []
     transcript = str(row.get("name", ""))
-    symbol = _gene_symbol(row)
-    return {
-        "chr": chrom_str,
-        "start": int(exon_start) + 1,
-        "end": int(exon_end),
-        "gene_name": symbol,
-        "exon_id": f"{transcript}_exon{index + 1}",
-        "transcript_id": transcript,
-        "assembly": assembly,
-        "gene_id": symbol,
-    }
+    return [
+        {
+            "chr": gene["chr"],
+            "start": int(start) + 1,
+            "end": int(end),
+            "gene_name": gene["gene_name"],
+            "exon_id": f"{transcript}_exon{index}",
+            "transcript_id": transcript,
+            "assembly": gene["assembly"],
+            "gene_id": gene["gene_id"],
+            "strand": gene["strand"],
+        }
+        for index, (start, end) in enumerate(zip(starts.split(","), ends.split(",")), 1)
+    ]
 
 
-def _genes_from_rows(
+def _annotations_from_rows(
     rows: list[dict], build: GenomeBuild, chrom_str: str, biotype: str
-) -> pd.DataFrame:
-    """Collapse transcript rows into one row per gene symbol.
+) -> GeneAnnotations:
+    """Collapse overlapping transcripts of the same symbol and strand.
 
-    ncbiRefSeq is a transcript-level track, so the many transcripts sharing a
-    symbol become one row spanning the widest of them.
+    The track has no separate stable gene identifier. In start order only the
+    most recent locus for a symbol and strand can overlap the next transcript.
     """
-    assembly = build.assembly_name
-
-    genes: dict[str, dict] = {}
-    for row in rows:
-        symbol = _gene_symbol(row)
+    genes = []
+    exons = []
+    latest: dict[tuple[str, str], dict] = {}
+    for row in sorted(rows, key=lambda r: (int(r["txStart"]), str(r.get("name", "")))):
+        symbol = row.get("name2") or row.get("name")
         if not symbol:
             continue
-        gene = genes.get(symbol)
-        if gene is None:
-            genes[symbol] = _gene_record(row, chrom_str, assembly)
-            continue
-        gene["start"] = min(gene["start"], int(row["txStart"]) + 1)
-        gene["end"] = max(gene["end"], int(row["txEnd"]))
-        if _is_coding(row):
-            gene["biotype"] = "protein_coding"
+        key = symbol, row.get("strand", "+")
+        gene = latest.get(key)
+        # UCSC starts are zero-based. A start equal to the previous exclusive
+        # end belongs to a new locus.
+        if gene is None or int(row["txStart"]) >= gene["end"]:
+            gene = _gene_record(row, chrom_str, build.assembly_name, symbol)
+            latest[key] = gene
+            genes.append(gene)
+        else:
+            gene["end"] = max(gene["end"], int(row["txEnd"]))
+            if _is_coding(row):
+                gene["biotype"] = "protein_coding"
+        exons.extend(_transcript_exons(row, gene))
 
-    records = list(genes.values())
     if biotype:
-        records = [g for g in records if g["biotype"] == biotype]
-
-    if not records:
-        logger.debug(f"No genes found in {build.ucsc_genome} {chrom_str}")
-        return empty_frame(GENE_COLUMNS)
-
-    logger.debug(f"Fetched {len(records)} genes from UCSC {build.ucsc_genome}")
-    return pd.DataFrame(records)
-
-
-def _exons_from_rows(
-    rows: list[dict], build: GenomeBuild, chrom_str: str
-) -> pd.DataFrame:
-    """Expand every transcript row into one row per exon."""
-    assembly = build.assembly_name
-
-    records = []
-    for row in rows:
-        starts = str(row.get("exonStarts", "")).strip(",")
-        ends = str(row.get("exonEnds", "")).strip(",")
-        if not starts or not ends:
-            continue
-        records.extend(
-            _exon_record(row, chrom_str, assembly, exon_start, exon_end, index)
-            for index, (exon_start, exon_end) in enumerate(
-                zip(starts.split(","), ends.split(","))
-            )
-        )
-
-    if not records:
-        logger.debug(f"No exons found in {build.ucsc_genome} {chrom_str}")
-        return empty_frame(EXON_COLUMNS)
-
-    logger.debug(f"Fetched {len(records)} exons from UCSC {build.ucsc_genome}")
-    return pd.DataFrame(records)
+        genes = [gene for gene in genes if gene["biotype"] == biotype]
+    logger.debug(f"Fetched {len(genes)} genes and {len(exons)} exons from UCSC")
+    return GeneAnnotations(
+        pd.DataFrame(genes) if genes else empty_frame(GENE_COLUMNS),
+        pd.DataFrame(exons) if exons else empty_frame(EXON_COLUMNS),
+    )
 
 
 def fetch_track_frames(
@@ -219,10 +188,7 @@ def fetch_track_frames(
     chrom_str = normalize_chrom(chrom)
     rows = _fetch_track(record, chrom_str, start, end)
 
-    return GeneAnnotations(
-        _genes_from_rows(rows, record, chrom_str, biotype),
-        _exons_from_rows(rows, record, chrom_str),
-    )
+    return _annotations_from_rows(rows, record, chrom_str, biotype)
 
 
 def ucsc_source(build: str | GenomeBuild) -> GeneSource:

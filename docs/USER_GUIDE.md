@@ -252,8 +252,9 @@ Create triangular LD heatmaps showing pairwise linkage disequilibrium patterns.
 
 For both standalone and regional heatmaps, supply unique, nonempty `snp_ids`
 in matrix row order. If the DataFrame names its rows and columns, pyLocusZoom
-aligns the columns to the rows and checks the IDs against that order. For
-an unlabelled matrix the supplied IDs define the order. Conflicting labels
+aligns the columns to the rows and checks the IDs against that order. With
+only one named axis, explicit IDs must match it and the other axis keeps
+its order. For an unlabelled matrix the supplied IDs define the order. Conflicting labels
 raise `ValidationError` before any cells are drawn.
 
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
@@ -1712,7 +1713,11 @@ Ensembl serves exactly one reference assembly per species and answers a request 
 
 Both sources return the same columns, including an `assembly` column naming the assembly each row is in. On the Ensembl path, a `genome_build` that disagrees with what Ensembl served warns with a `UserWarning` naming both assemblies, since the coordinates will be off by hundreds of kilobases with nothing in the figure to show it. `genome_build` may also be an INSDC accession such as `GCA_018350175.1`. pyLocusZoom then asks Ensembl's `/info/assembly` endpoint which assembly the species is served on, and stays silent when the accession is that assembly's. The lookup works for every Ensembl species and runs once per species in a session. If it fails, the accession counts as a mismatch and the warning is raised.
 
-UCSC's `ncbiRefSeq` is a transcript-level track, so transcripts sharing a symbol are collapsed into one gene row spanning the widest of them, and the default `biotype="protein_coding"` filter keeps genes with at least one `NM_`/`XM_` transcript. UCSC imposes no 5Mb region limit, so that cap applies only to the Ensembl path.
+UCSC's `ncbiRefSeq` is a transcript-level track. Overlapping transcripts with
+the same symbol and strand form one gene row. Disjoint loci and opposite
+strands stay separate, even if they share a symbol. The default
+`biotype="protein_coding"` filter keeps genes with at least one `NM_` or
+`XM_` transcript. The 5Mb region limit applies only to Ensembl.
 
 `genome_build` also selects the recombination map, where CanFam3.1 and CanFam4 are both supported.
 With `species=None`, automatic gene lookup needs a supported UCSC genome
