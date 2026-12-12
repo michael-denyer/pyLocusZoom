@@ -62,15 +62,10 @@ def prepare_ld_matrix(
         named_cols = not _positional(matrix.columns)
         if named_rows or named_cols:
             labels = rows if named_rows else cols
-        # A lone labelled axis describes both dimensions in their current
-        # order, even when its IDs happen to be a permutation of 0..n-1.
-        # Preserve alignment of sliced numeric ranges when inferring IDs.
-        numeric_ranges = (
-            snp_ids is None
-            and isinstance(matrix.index, pd.RangeIndex)
-            and isinstance(matrix.columns, pd.RangeIndex)
-        )
-        if (named_rows and named_cols or numeric_ranges) and not rows.equals(cols):
+        # Explicit IDs give a positional axis its order. Otherwise infer IDs
+        # from the rows, including when pandas has permuted numeric columns.
+        align_columns = snp_ids is None or (named_rows and named_cols)
+        if align_columns and not rows.equals(cols):
             order = cols.get_indexer(rows)
             if (order >= 0).all():
                 data = data[:, order]

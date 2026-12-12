@@ -393,17 +393,21 @@ class TestLDHeatmapHighlighting:
         assert len(patches) > 0
 
 
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("order", [slice(None, None, -1), [2, 0, 1], [1, 2, 0]])
 @pytest.mark.parametrize("numeric_labels", [False, True])
-def test_heatmap_aligns_permuted_dataframe_columns(small_ld_matrix, numeric_labels):
+def test_heatmap_aligns_permuted_dataframe_columns(
+    small_ld_matrix, numeric_labels, order, backend
+):
     if numeric_labels:
         small_ld_matrix.index = small_ld_matrix.columns = pd.RangeIndex(
             len(small_ld_matrix)
         )
-    plotter = LDHeatmapPlotter()
-    expected = drawn_cells(plotter.plot_ld_heatmap(small_ld_matrix))
-    reordered = small_ld_matrix.iloc[:, ::-1]
-    actual = drawn_cells(plotter.plot_ld_heatmap(reordered))
-    np.testing.assert_allclose(actual, expected, equal_nan=True)
+    plotter = LDHeatmapPlotter(backend=backend)
+    probe = PROBES[backend]
+    expected = probe.ld_cells(plotter.plot_ld_heatmap(small_ld_matrix))
+    actual = probe.ld_cells(plotter.plot_ld_heatmap(small_ld_matrix.iloc[:, order]))
+    assert actual == expected
 
 
 def test_heatmap_accepts_numeric_ids_read_from_csv(small_ld_matrix, tmp_path):

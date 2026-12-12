@@ -254,8 +254,10 @@ For both standalone and regional heatmaps, supply unique, nonempty `snp_ids`
 in matrix row order. If the DataFrame names its rows and columns, pyLocusZoom
 aligns the columns to the rows and checks the IDs against that order. With
 only one named axis, explicit IDs must match it and the other axis keeps
-its order. For an unlabelled matrix the supplied IDs define the order. Conflicting labels
-raise `ValidationError` before any cells are drawn.
+its order. For an unlabelled matrix the supplied IDs define the order.
+When `snp_ids` is omitted, the standalone plot uses the row index and aligns
+columns with matching labels, including permuted row numbers. Conflicting
+labels raise `ValidationError` before any cells are drawn.
 
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 
