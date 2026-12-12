@@ -389,6 +389,13 @@ class TestEqtlPValueValidation:
 
 
 class TestOverlapCoordinateContract:
+    def test_overlap_retains_all_significant_coordinate_matches(self):
+        frame = pd.DataFrame(
+            {"chr": [1, 1], "pos": [100, 100], "p_value": [1e-6, 1e-9]}
+        )
+        result = calculate_colocalization_overlap(frame, frame)
+        assert len(result) == 4
+
     def test_chromosome_spellings_match_on_coordinate(self):
         gwas = pd.DataFrame(
             {"chr": [1, 2], "pos": [1000, 1000], "p_value": [1e-8, 1e-9]}

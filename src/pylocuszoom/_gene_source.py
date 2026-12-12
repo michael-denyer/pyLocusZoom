@@ -35,7 +35,14 @@ EXON_COLUMNS = (
     "exon_id",
     "transcript_id",
     "assembly",
+    "gene_id",
 )
+
+# An identifier such as "001" or "NA" is literal text in the source.
+ANNOTATION_DTYPES = {
+    column: "int64" if column in ("start", "end") else str
+    for column in set(GENE_COLUMNS + EXON_COLUMNS)
+}
 
 
 def empty_frame(columns: tuple[str, ...]) -> pd.DataFrame:

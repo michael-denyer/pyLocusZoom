@@ -1,4 +1,4 @@
-"""Automatic gene fetching for the regional plot's gene track."""
+"""Supplied and automatically fetched annotations on the regional gene track."""
 
 from unittest.mock import Mock, patch
 
@@ -7,7 +7,9 @@ import pytest
 
 from pylocuszoom import DisplayConfig, PanelInputs, ValidationError
 from pylocuszoom._gene_source import GeneAnnotations
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.plotter import LocusZoomPlotter
+from tests.figure_probes import PROBES
 from tests.reference_mocks import (
     gene_transcript_exon_payload,
     ok_response,
@@ -16,6 +18,80 @@ from tests.reference_mocks import (
 
 
 class TestSuppliedExons:
+    @pytest.fixture
+    def genes(self):
+        return pd.DataFrame(
+            {
+                "chr": ["chr1", "1", "2"],
+                "gene_name": ["same"] * 3,
+                "gene_id": ["g1", "g2", "g3"],
+                "start": [30, 140, 30],
+                "end": [155, 360, 360],
+                "strand": ["+", "-", "+"],
+            },
+            index=[3, 3, 3],
+        )
+
+    def _bands(self, backend, genes, exons):
+        gwas = pd.DataFrame({"chr": [1, 1], "pos": [100, 200], "p_value": [0.1, 0.01]})
+        fig = LocusZoomPlotter(species=None, backend=backend).plot(
+            gwas,
+            chrom=1,
+            start=40,
+            end=290,
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+            panels=PanelInputs(genes_df=genes, exons_df=exons),
+        )
+        return sorted(
+            (box.x0, box.x1, round(box.y0, 3))
+            for box in PROBES[backend].boxes(fig, panel=1)
+            if box.y1 - box.y0 == pytest.approx(0.2)
+        )
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_shared_name_uses_one_containing_gene_before_region_clipping(
+        self, backend, genes
+    ):
+        exons = genes[["chr", "gene_name"]].assign(
+            start=[50, 270, 70], end=[80, 300, 75]
+        )
+        assert self._bands(backend, genes.iloc[::-1], exons) == [
+            (50, 80, -0.05),
+            (270, 290, 0.30),
+        ]
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_parent_id_resolves_overlapping_genes(self, backend, genes):
+        exons = genes.iloc[:2][["chr", "gene_name", "gene_id"]].assign(
+            start=[148, 141], end=[150, 145]
+        )
+        assert self._bands(backend, genes, exons) == [
+            (141, 145, 0.30),
+            (148, 150, -0.05),
+        ]
+
+    def test_ambiguous_exon_needs_parent_id(self, genes):
+        exons = pd.DataFrame(
+            {"chr": [1], "gene_name": ["same"], "start": [141], "end": [145]}
+        )
+        with pytest.raises(ValidationError, match="same.*gene_id"):
+            self._bands("matplotlib", genes, exons)
+
+    def test_duplicate_parent_columns_are_ambiguous(self, genes):
+        exons = genes.iloc[:1].assign(start=50, end=80)
+        exons = pd.concat([exons, exons[["gene_id"]].assign(gene_id="g2")], axis=1)
+        with pytest.raises(ValidationError, match="gene_id"):
+            self._bands("matplotlib", genes, exons)
+
+    def test_missing_id_uses_strand_and_unknown_id_never_falls_back(self, genes):
+        exons = genes.iloc[:2].assign(
+            gene_id=[pd.NA, "other"], start=[141, 270], end=[145, 280]
+        )
+        assert self._bands("matplotlib", genes, exons) == [
+            (140, 290, 0.3),
+            (141, 145, -0.05),
+        ]
+
     def test_malformed_exons_raise_naming_the_frame(
         self, small_regional_gwas_df, sample_genes_df
     ):

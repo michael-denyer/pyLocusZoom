@@ -197,7 +197,7 @@ def _gene_record(feature: dict, chrom_str: str) -> dict:
         "chr": str(feature.get("seq_region_name", chrom_str)),
         "start": feature.get("start"),
         "end": feature.get("end"),
-        "gene_name": feature.get("external_name", feature.get("id", "")),
+        "gene_name": feature.get("external_name") or feature.get("id", ""),
         "strand": "+" if feature.get("strand", 1) == 1 else "-",
         "gene_id": feature.get("id", ""),
         "biotype": feature.get("biotype", ""),
@@ -205,16 +205,17 @@ def _gene_record(feature: dict, chrom_str: str) -> dict:
     }
 
 
-def _exon_record(feature: dict, chrom_str: str, gene_name: str) -> dict:
+def _exon_record(feature: dict, chrom_str: str, gene: dict) -> dict:
     """Build an exon DataFrame row from an Ensembl overlap feature."""
     return {
         "chr": str(feature.get("seq_region_name", chrom_str)),
         "start": feature.get("start"),
         "end": feature.get("end"),
-        "gene_name": gene_name,
+        "gene_name": gene["gene_name"],
         "exon_id": feature.get("id", ""),
         "transcript_id": feature.get("Parent", ""),
         "assembly": str(feature.get("assembly_name", "")),
+        "gene_id": gene["gene_id"],
     }
 
 
@@ -240,7 +241,7 @@ def fetch_overlap_frames(
 
     Exon features name only their transcript, and transcript features name
     only their gene, so asking for all three feature types in one request is
-    what lets an exon carry the gene symbol the gene track matches it by. An
+    what lets an exon carry its parent gene's ID and display symbol. An
     exon whose gene is absent from the response (its biotype was filtered out)
     is dropped rather than returned unattached.
 
@@ -288,18 +289,17 @@ def fetch_overlap_frames(
 
     features = _by_feature_type(data)
     genes = [_gene_record(feature, chrom_str) for feature in features["gene"]]
-    symbol_of_gene = {
-        feature.get("id"): record["gene_name"]
-        for feature, record in zip(features["gene"], genes)
-    }
+    by_id = {gene["gene_id"]: gene for gene in genes if gene["gene_id"]}
     gene_of_transcript = {
-        feature.get("id"): feature.get("Parent") for feature in features["transcript"]
+        feature.get("id"): feature.get("Parent")
+        for feature in features["transcript"]
+        if feature.get("id")
     }
     exons = []
     for feature in features["exon"]:
-        symbol = symbol_of_gene.get(gene_of_transcript.get(feature.get("Parent")), "")
-        if symbol:
-            exons.append(_exon_record(feature, chrom_str, symbol))
+        gene = by_id.get(gene_of_transcript.get(feature.get("Parent")))
+        if gene is not None:
+            exons.append(_exon_record(feature, chrom_str, gene))
 
     logger.debug(f"Fetched {len(genes)} genes and {len(exons)} exons from Ensembl")
     return GeneAnnotations(

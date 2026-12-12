@@ -130,6 +130,7 @@ def prepare_pvalue_data(
     family: PValueFamily,
     *,
     out_col: Optional[str] = "neglog10p",
+    source_p_col: Optional[str] = None,
     on_empty: Optional[str] = None,
     error_class: Type[ValidationError] = ValidationError,
 ) -> pd.DataFrame:
@@ -144,6 +145,7 @@ def prepare_pvalue_data(
         p_col: Name of the p-value column.
         family: The plot family, which selects the policy.
         out_col: Name of the transformed column to write, or None to skip it.
+        source_p_col: Caller-facing column name for errors after projection.
         on_empty: Message to raise when no row survives filtering. None
             returns the empty frame instead, which the regional path relies on.
         error_class: Exception raised when the policy rejects a p-value.
@@ -157,7 +159,11 @@ def prepare_pvalue_data(
     """
     policy = P_VALUE_POLICY[family]
     if policy.reject_invalid:
-        faults = pvalue_faults(df[p_col], p_col, allow_zero=policy.allow_zero)
+        faults = pvalue_faults(
+            df[p_col],
+            source_p_col if source_p_col is not None else p_col,
+            allow_zero=policy.allow_zero,
+        )
         if faults:
             raise error_class(
                 f"Invalid p-values for a {family} plot:\n"

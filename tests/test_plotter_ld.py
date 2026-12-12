@@ -573,7 +573,30 @@ class TestRegionalHeatmapOutlineIsInGenomicCoordinates:
         self._assert_inside_region([(b.x0, b.x1) for b in outlines])
 
 
-def test_regional_heatmap_sorts_coordinates_and_matrix_together():
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_regional_heatmap_rejects_ids_that_swap_snp_pairs(backend):
+    ids = ["a", "b", "c"]
+    frame = pd.DataFrame(
+        {"chr": 1, "pos": [100, 200, 300], "p_value": [0.1, 0.01, 0.001], "rs": ids}
+    )
+    matrix = pd.DataFrame(
+        [[1, 0.1, 0.9], [0.1, 1, 0.3], [0.9, 0.3, 1]], index=ids, columns=ids
+    )
+    with pytest.raises(ValidationError, match="snp_ids.*order"):
+        LocusZoomPlotter(species=None, backend=backend).plot(
+            frame,
+            chrom=1,
+            start=1,
+            end=400,
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+            panels=PanelInputs(
+                ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=["b", "a", "c"])
+            ),
+        )
+
+
+@pytest.mark.parametrize("labelled", [False, True])
+def test_regional_heatmap_sorts_coordinates_and_matrix_together(labelled):
     frame = pd.DataFrame(
         {
             "chr": 1,
@@ -583,6 +606,9 @@ def test_regional_heatmap_sorts_coordinates_and_matrix_together():
         }
     )
     matrix = pd.DataFrame([[0.9, 0.1, 0.2], [0.1, 0.8, 0.3], [0.2, 0.3, 0.7]])
+    if labelled:
+        matrix.index = matrix.columns = ["c", "a", "b"]
+        matrix = matrix[["b", "c", "a"]]
     fig = LocusZoomPlotter(species=None, backend="bokeh").plot(
         frame,
         chrom=1,

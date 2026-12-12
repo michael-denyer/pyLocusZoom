@@ -60,6 +60,7 @@ class ColumnSpec:
         error_class: Exception raised on failure.
         finite: Columns whose non-null values must be finite real numbers.
         whole: Columns whose non-null values must be finite whole numbers.
+        optional: Columns allowed to be absent but unambiguous when present.
     """
 
     name: str
@@ -73,6 +74,7 @@ class ColumnSpec:
     error_class: Type[ValidationError] = ValidationError
     finite: Tuple[str, ...] = ()
     whole: Tuple[str, ...] = ()
+    optional: Tuple[str, ...] = ()
 
 
 def _range_errors(
@@ -127,8 +129,10 @@ def resolve_column(
         or the absent optional default.
 
     Raises:
-        ValidationError: If ``column`` names a column the frame lacks.
+        ValidationError: If a named column is missing or ambiguous.
     """
+    if column is not None and column in df.columns[df.columns.duplicated()]:
+        raise error_class(f"{parameter}='{column}' names duplicate columns in {frame}")
     if column is None or column in df.columns:
         return column
     if column == optional_default:
@@ -153,7 +157,9 @@ def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
     errors: List[str] = []
     non_numeric: Set[str] = set()
 
-    duplicate = df.columns[df.columns.duplicated()].intersection(spec.required)
+    duplicate = df.columns[df.columns.duplicated()].intersection(
+        spec.required + spec.optional
+    )
     if len(duplicate):
         raise spec.error_class(
             f"{spec.name} validation failed: contains duplicate columns {duplicate.tolist()}"

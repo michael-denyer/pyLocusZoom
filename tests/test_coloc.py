@@ -1,16 +1,61 @@
-"""Tests for the colocalization validation helper in pylocuszoom.schemas.
-
-Exercises `coloc_plot_spec` under both dataset names to confirm required
-columns, numeric types, and p-value range checks fire correctly for GWAS and
-eQTL inputs.
-"""
+"""Column and coordinate pairing contracts for colocalization plots."""
 
 import pandas as pd
 import pytest
 
-from pylocuszoom.exceptions import ValidationError
+from pylocuszoom import ColocConfig, ColocPlotter, ValidationError
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.schemas import coloc_plot_spec
 from pylocuszoom.validation import check
+from tests.figure_probes import PROBES
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("left,right", [(2, 2), (1, 2), (2, 1)])
+def test_coloc_rejects_ambiguous_pairs_after_normalization(backend, left, right):
+    frame = pd.DataFrame(
+        {"chr": ["1", "chr1"], "pos": [100, 100], "rs": ["a", "b"], "p": [1e-6, 1e-9]}
+    )
+    gwas = frame.iloc[:left].rename(columns={"p": "p_gwas"})
+    eqtl = frame.iloc[:right].rename(columns={"p": "p_eqtl"})
+    with pytest.raises(ValidationError, match="one row.*coordinate.*100"):
+        ColocPlotter(backend=backend).plot_coloc(gwas, eqtl)
+
+
+def test_coloc_only_requires_unique_pairs_at_shared_coordinates():
+    gwas = pd.DataFrame(
+        {"chr": [1, 2, 3, 3], "pos": 100, "p_gwas": [1e-6, 1e-9, 1e-7, 1e-8]}
+    )
+    eqtl = pd.DataFrame({"chr": ["chr2", "chr1"], "pos": 100, "p_eqtl": [1e-4, 1e-3]})
+    fig = ColocPlotter().plot_coloc(gwas, eqtl)
+    assert PROBES["matplotlib"].marker_points(fig) == [(6, 3), (9, 4)]
+
+
+def test_coloc_position_only_rejects_duplicates_even_without_correlation():
+    gwas = pd.DataFrame({"pos": [100, 100], "p_gwas": [1e-6, 1e-9]})
+    eqtl = pd.DataFrame({"pos": [100], "p_eqtl": [1e-4]})
+    with pytest.raises(ValidationError, match="one row.*coordinate"):
+        ColocPlotter().plot_coloc(
+            gwas, eqtl, config=ColocConfig(show_correlation=False)
+        )
+
+
+def test_coloc_one_sided_chromosome_is_normalized_and_non_null():
+    gwas = pd.DataFrame(
+        {"chr": ["1", "chr1"], "pos": [100, 200], "p_gwas": [1e-6, 1e-9]}
+    )
+    eqtl = pd.DataFrame({"pos": [100, 200], "p_eqtl": [1e-3, 1e-4]})
+    fig = ColocPlotter().plot_coloc(gwas, eqtl)
+    assert PROBES["matplotlib"].marker_points(fig) == [(6, 3), (9, 4)]
+    with pytest.raises(ValidationError, match="non-null chromosome"):
+        ColocPlotter().plot_coloc(gwas.assign(chr=None), eqtl)
+
+
+def test_coloc_cannot_highlight_a_lead_id_at_multiple_shared_coordinates():
+    gwas = pd.DataFrame({"pos": [100, 200], "p_gwas": [1e-6, 1e-9], "rs": "same"})
+    eqtl = pd.DataFrame({"pos": [100, 200], "p_eqtl": [1e-3, 1e-4]})
+    with pytest.raises(ValidationError, match="lead_snp.*same.*multiple"):
+        ColocPlotter().plot_coloc(gwas, eqtl, config=ColocConfig(lead_snp="same"))
 
 
 @pytest.fixture

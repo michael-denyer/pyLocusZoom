@@ -150,6 +150,8 @@ chr1\tENSEMBL\tgene\t1000000\t1020000\t.\t+\t.\tgene_id "ENSG00001"; gene_biotyp
 
         assert len(df) == 2
         assert all(df["gene_name"] == "BRCA1")
+        assert df["gene_id"].tolist() == ["ENSG00001"] * 2
+        assert load_gtf(gtf_file)["gene_id"].tolist() == ["ENSG00001", "ENSG00002"]
 
     def test_load_gtf_chromosome_cleaned(self, gtf_file):
         """Test that chromosome prefix is removed."""

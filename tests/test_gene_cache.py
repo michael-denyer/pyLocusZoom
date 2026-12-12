@@ -7,6 +7,37 @@ from pylocuszoom._gene_cache import load_annotations, save_annotations
 from pylocuszoom._gene_source import GeneAnnotations
 
 
+def test_annotation_cache_preserves_parent_ids_and_literal_names(tmp_path):
+    genes = pd.DataFrame(
+        {
+            "chr": ["1", "1"],
+            "start": [100, 115],
+            "end": [175, 200],
+            "gene_name": ["NA", "007"],
+            "strand": ["+", "-"],
+            "gene_id": ["001", "1"],
+            "biotype": ["protein_coding", ""],
+            "assembly": ["GRCh38", "GRCh38"],
+        }
+    )
+    exons = genes.drop(columns=["strand", "biotype"]).assign(
+        exon_id=["0005", "0006"], transcript_id=["004", "NA"]
+    )
+    save_annotations(GeneAnnotations(genes, exons), tmp_path, "human", "1", 100, 200)
+    cached = load_annotations(tmp_path, "human", "1", 100, 200)
+    assert cached is not None
+    pd.testing.assert_frame_equal(cached.genes, genes)
+    pd.testing.assert_frame_equal(cached.exons, exons)
+
+
+def test_cached_nonnumeric_coordinates_are_a_cache_miss(tmp_path):
+    broken = GeneAnnotations(
+        pd.DataFrame({"start": ["unknown"]}), pd.DataFrame({"start": [120]})
+    )
+    save_annotations(broken, tmp_path, "human", "1", 100, 200)
+    assert load_annotations(tmp_path, "human", "1", 100, 200) is None
+
+
 def test_failed_exon_write_keeps_previous_complete_entry(tmp_path, monkeypatch):
     old = GeneAnnotations(
         pd.DataFrame({"name": ["old"]}), pd.DataFrame({"name": ["old"]})

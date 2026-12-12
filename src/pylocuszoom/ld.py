@@ -256,25 +256,17 @@ def _resolve_plink(plink_path: Optional[str]) -> str:
 
 @contextmanager
 def _plink_workdir(working_dir: Optional[str], prefix: str) -> Iterator[str]:
-    """Yield a directory for PLINK output, removing it if we created it.
-
-    Args:
-        working_dir: Caller-supplied directory, or None for a temp directory.
-        prefix: Temp-directory name prefix, used only when one is created.
-
-    Yields:
-        Path to a directory that exists for the duration of the block.
-    """
-    created = working_dir is None
-    if working_dir is None:
-        working_dir = tempfile.mkdtemp(prefix=prefix)
-    working_dir = str(Path(working_dir).expanduser().resolve())
+    """Isolate one run and retain its files only under a caller-supplied parent."""
+    parent = None
+    if working_dir is not None:
+        parent = Path(working_dir).expanduser().resolve()
+        parent.mkdir(parents=True, exist_ok=True)
+    run_dir = tempfile.mkdtemp(dir=parent, prefix=prefix)
     try:
-        os.makedirs(working_dir, exist_ok=True)
-        yield working_dir
+        yield run_dir
     finally:
-        if created and os.path.exists(working_dir):
-            shutil.rmtree(working_dir, onerror=_log_rmtree_error)
+        if parent is None:
+            shutil.rmtree(run_dir, onerror=_log_rmtree_error)
 
 
 def _run_plink(cmd: list[str], working_dir: str, what: str, hint: str) -> None:
@@ -532,7 +524,8 @@ def calculate_ld(
         window_kb: Window size in kilobases around lead SNP.
         plink_path: Path to PLINK executable, relative to the caller or found on PATH
             for a bare name. Auto-detects if None.
-        working_dir: Directory for PLINK output files. Uses temp dir if None.
+        working_dir: Parent for a distinct subdirectory of retained files per
+            run. By default, files are temporary and removed after the call.
         species: Species name or record, or None for PLINK's default
             (human) chromosome set. Required, because a guess reads another
             species' chromosome codes without error; an unknown name raises
@@ -562,13 +555,7 @@ def calculate_ld(
     bfile_path = str(validate_plink_files(bfile_path))
 
     with _plink_workdir(working_dir, "pylocuszoom_ld_") as workdir:
-        # Sanitize SNP ID for safe use in file paths (e.g., chr1:12345 contains ':')
-        safe_snp_id = re.sub(r"[^\w\-.]", "_", lead_snp)
-        if safe_snp_id != lead_snp:
-            logger.debug(
-                f"Sanitized SNP ID for file path: {lead_snp!r} -> {safe_snp_id!r}"
-            )
-        output_prefix = os.path.join(workdir, f"ld_{safe_snp_id}")
+        output_prefix = os.path.join(workdir, "lead_ld")
 
         cmd = build_ld_command(
             plink_path=plink_path,
@@ -613,7 +600,8 @@ def calculate_pairwise_ld(
         end: End position (bp) for region-based extraction.
         plink_path: Path to PLINK executable, relative to the caller or found on PATH
             for a bare name. Auto-detects if None.
-        working_dir: Directory for PLINK output files. Uses temp dir if None.
+        working_dir: Parent for a distinct subdirectory of retained files per
+            run. By default, files are temporary and removed after the call.
         species: Species name or record, or None for PLINK's default
             (human) chromosome set. Required, because a guess reads another
             species' chromosome codes without error; an unknown name raises

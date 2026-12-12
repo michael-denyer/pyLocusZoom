@@ -138,6 +138,7 @@ BED_LOAD = replace(GENES_LOAD, name="BED", whole=("start", "end"))
 GENES_PLOT = ColumnSpec(
     name="genes_df",
     required=(Canonical.CHROM, "start", "end", "gene_name"),
+    optional=("gene_id", "strand"),
     ordering=(("start", "end"),),
 )
 

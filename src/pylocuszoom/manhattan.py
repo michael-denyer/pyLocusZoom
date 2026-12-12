@@ -18,8 +18,8 @@ from .schemas import (
     qq_weight_spec,
 )
 from .species import Species, resolve_species
-from .utils import normalize_chrom, normalize_chrom_series
-from .validation import check
+from .utils import _unused_column_name, normalize_chrom, normalize_chrom_series
+from .validation import check, resolve_column
 
 # The projected frame's name for the caller's GenomeWideConfig.weight_col.
 QQ_WEIGHT_COL = "_qq_weight"
@@ -324,9 +324,7 @@ def prepare_genomewide_frames(
     )
     # A frame may name one of its own columns "neglog10p", so the transformed
     # column takes a name none of them has until the projection.
-    neglog_col = "neglog10p"
-    while neglog_col in named:
-        neglog_col += "_"
+    neglog_col = _unused_column_name(pd.Index(named), "neglog10p")
     plottable = [
         prepare_pvalue_data(
             df[named],
@@ -416,18 +414,20 @@ def prepare_categorical_data(
         The frame with ``_cat_str``, ``_cat_idx``, ``_x_pos``, ``neglog10p``
         and ``_color`` columns, and its :class:`CategoryLayout`.
     """
-    # Validate required columns
-    if category_col not in df.columns:
-        raise ValidationError(f"Column '{category_col}' not found in DataFrame")
-    if p_col not in df.columns:
-        raise ValidationError(f"Column '{p_col}' not found in DataFrame")
+    resolve_column(df, category_col, parameter="category_col")
+    resolve_column(df, p_col, parameter="p_col")
 
+    # Preserve the original category text even if it doubles as the p-value.
+    category = _unused_column_name(df.columns, "_cat_str")
     result = prepare_pvalue_data(
-        df, p_col, "genome-wide", on_empty=ALL_PVALUES_INVALID.format(p_col=p_col)
+        df.assign(**{category: df[category_col]}),
+        p_col,
+        "genome-wide",
+        on_empty=ALL_PVALUES_INVALID.format(p_col=p_col),
     )
 
     result["_cat_str"] = (
-        result[category_col]
+        result.pop(category)
         .astype(object)
         .map(lambda value: "Uncategorised" if pd.isna(value) else str(value))
     )

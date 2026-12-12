@@ -346,8 +346,8 @@ class LDHeatmapInput(_Config):
 
     Attributes:
         matrix: Square pairwise LD matrix.
-        snp_ids: The SNP id of each matrix row and column, matched against
-            the association frame's ``rs_col`` to place the cells.
+        snp_ids: Unique SNP IDs in row order, consistent with any matrix
+            labels. Matched against the association frame's ``rs_col``.
         height: Heatmap height as a fraction of the association panel's.
         metric: ``"r2"`` or ``"dprime"``, the colour-bar label.
     """
@@ -372,7 +372,8 @@ class PanelInputs(_Config):
     Attributes:
         genes_df: Gene annotations with ``chr``, ``start``, ``end`` and
             ``gene_name`` columns.
-        exons_df: Exon annotations with the same columns.
+        exons_df: Exon annotations with the same columns. Supply matching
+            ``gene_id`` values in both frames to disambiguate overlapping genes.
         recomb_df: Recombination map rows for the region's chromosome,
             replacing the plotter's own maps. Pass the whole map, or at least
             the row at or before the region's start and the row at or after

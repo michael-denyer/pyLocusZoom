@@ -1,13 +1,15 @@
 """The gene-track panel: gene bodies, exons, strand arrows, and labels."""
 
-from dataclasses import dataclass
-from typing import Any, List, Optional, Tuple
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any, Optional, Tuple
 
 import pandas as pd
 
 from ..backends.base import PlotBackend
 from ..colors import GENE_LABEL_COLOR, STRAND_COLORS
 from ..config import RegionConfig
+from ..exceptions import ValidationError
 from ..gene_track import (
     EXON_HEIGHT,
     GENE_AREA,
@@ -21,17 +23,82 @@ from ..schemas import EXONS_PLOT, GENES_PLOT
 from ..validation import check
 
 
+@dataclass
+class _GeneRow:
+    """A gene in genomic coordinates, with its own stacking row and exon spans."""
+
+    name: str
+    start: int
+    end: int
+    strand: str
+    row: int
+    exons: list[tuple[int, int]] = field(default_factory=list)
+
+    def contains_exon(self, start: int, end: int, strand: str) -> bool:
+        """A known strand can distinguish genes whose spans overlap."""
+        if strand in ("+", "-") and self.strand in ("+", "-") and strand != self.strand:
+            return False
+        return self.start <= start and end <= self.end
+
+
+def _text(record: Any, column: str) -> str:
+    value = getattr(record, column, "")
+    return "" if pd.isna(value) else str(value)
+
+
+def _gene_rows(
+    genes: pd.DataFrame, exons: Optional[pd.DataFrame], region: RegionConfig
+) -> list[_GeneRow]:
+    """Match within one chromosome using full spans before clipping for display."""
+    positions = assign_gene_positions(genes, region.start, region.end)
+    rows = []
+    by_id: dict[str, list[_GeneRow]] = defaultdict(list)
+    by_name: dict[str, list[_GeneRow]] = defaultdict(list)
+    for gene, position in zip(genes.itertuples(index=False), positions, strict=True):
+        row = _GeneRow(
+            _text(gene, "gene_name"),
+            int(gene.start),
+            int(gene.end),
+            _text(gene, "strand"),
+            position,
+        )
+        rows.append(row)
+        if row.name:
+            by_name[row.name].append(row)
+        if gene_id := _text(gene, "gene_id"):
+            by_id[gene_id].append(row)
+
+    if exons is None:
+        return rows
+    for exon in exons.itertuples(index=False):
+        parent = _text(exon, "gene_id")
+        name = _text(exon, "gene_name")
+        strand = _text(exon, "strand")
+        candidates = (
+            by_id.get(parent, []) if parent and by_id else by_name.get(name, [])
+        )
+        matches = [
+            gene
+            for gene in candidates
+            if gene.contains_exon(exon.start, exon.end, strand)
+        ]
+        if len(matches) > 1:
+            raise ValidationError(
+                f"exons_df: exon {exon.start}-{exon.end} matches multiple genes "
+                f"named {name!r}. Supply a unique gene_id in both frames."
+            )
+        if matches:
+            matches[0].exons.append(
+                (max(int(exon.start), region.start), min(int(exon.end), region.end))
+            )
+    return rows
+
+
 @dataclass(frozen=True)
 class GenePanel:
-    """Prepared gene-track panel and its layout.
+    """Gene rows and their exon bands in drawing order."""
 
-    ``genes`` and ``exons`` are filtered to the region, ``genes`` is sorted by
-    start, and ``rows`` gives the stacking row of each gene in that order.
-    """
-
-    genes: pd.DataFrame
-    rows: List[int]
-    exons: Optional[pd.DataFrame]
+    genes: list[_GeneRow]
     region: RegionConfig
     height: float
 
@@ -46,7 +113,8 @@ class GenePanel:
 
         Raises:
             ValidationError: If either frame lacks a chr, start, end or
-                gene_name column, or has a row with end before start.
+                gene_name column, has a row with end before start, or an exon
+                has more than one possible parent.
         """
         check(genes_df, GENES_PLOT)
         if exons_df is not None and not exons_df.empty:
@@ -54,18 +122,16 @@ class GenePanel:
         genes = filter_genes_by_region(
             genes_df, region.chrom, region.start, region.end
         ).sort_values("start")
-        rows = assign_gene_positions(genes, region.start, region.end)
         exons = (
             filter_genes_by_region(exons_df, region.chrom, region.start, region.end)
             if exons_df is not None and not exons_df.empty
             else None
         )
+        rows = _gene_rows(genes, exons, region)
         return cls(
-            genes=genes,
-            rows=rows,
-            exons=exons,
+            genes=rows,
             region=region,
-            height=1.0 + max(rows, default=0) * 0.5,
+            height=1.0 + max((gene.row for gene in rows), default=0) * 0.5,
         )
 
     def draw(self, backend: PlotBackend, ax: Any) -> None:
@@ -76,7 +142,7 @@ class GenePanel:
         backend.set_ylabel(ax, "", fontsize=10)
         backend.hide_yaxis(ax)
 
-        if self.genes.empty:
+        if not self.genes:
             backend.set_ylim(ax, 0, 1)
             backend.add_text(
                 ax,
@@ -90,29 +156,21 @@ class GenePanel:
             )
             return
 
-        max_row = max(self.rows, default=0)
+        max_row = max(gene.row for gene in self.genes)
         bottom_margin = EXON_HEIGHT / 2 + 0.02
         backend.set_ylim(ax, -bottom_margin, max_row * ROW_HEIGHT + GENE_AREA + 0.05)
 
-        region_exons = self.exons
         region_width = end - start
 
-        for idx, (_, gene) in enumerate(self.genes.iterrows()):
-            gene_start = max(int(gene["start"]), start)
-            gene_end = min(int(gene["end"]), end)
-            gene_name = gene.get("gene_name", "")
-
-            raw_strand = gene.get("strand")
-            strand = raw_strand if raw_strand in ("+", "-") else None
+        for gene in self.genes:
+            gene_start = max(gene.start, start)
+            gene_end = min(gene.end, end)
+            strand = gene.strand if gene.strand in ("+", "-") else None
             gene_col = STRAND_COLORS.get(strand, STRAND_COLORS[None])
 
-            y_gene = self.rows[idx] * ROW_HEIGHT + 0.05
+            y_gene = gene.row * ROW_HEIGHT + 0.05
 
-            gene_exons = None
-            if region_exons is not None and not region_exons.empty and gene_name:
-                gene_exons = region_exons[region_exons["gene_name"] == gene_name].copy()
-
-            if gene_exons is not None and not gene_exons.empty:
+            if gene.exons:
                 _gene_band(
                     backend,
                     ax,
@@ -122,8 +180,7 @@ class GenePanel:
                     gene_col,
                     1,
                 )
-                for _, exon in gene_exons.iterrows():
-                    span = (max(int(exon["start"]), start), min(int(exon["end"]), end))
+                for span in gene.exons:
                     _gene_band(backend, ax, span, y_gene, EXON_HEIGHT, gene_col, 2)
             else:
                 _gene_band(
@@ -141,12 +198,12 @@ class GenePanel:
                     backend, ax, strand, gene_start, gene_end, y_gene, region_width
                 )
 
-            if gene_name:
+            if gene.name:
                 backend.add_text(
                     ax,
                     (gene_start + gene_end) / 2,
                     y_gene + EXON_HEIGHT / 2 + 0.01,
-                    gene_name,
+                    gene.name,
                     fontsize=9,
                     ha="center",
                     va="bottom",

@@ -19,7 +19,7 @@ from zlib import error as ZlibError
 
 import pandas as pd
 
-from ._gene_source import GeneAnnotations
+from ._gene_source import ANNOTATION_DTYPES, GeneAnnotations
 from ._http import staged_path
 from .exceptions import ValidationError
 from .logging import logger
@@ -94,7 +94,8 @@ def cache_key(
     different builds never share an entry. Including it also orphans every
     entry written before builds were tracked, whose assembly is unknowable.
     """
-    key_str = f"{species}_{chrom}_{start}_{end}_{build_token}"
+    # Earlier archives discarded exon parent IDs and cannot recover them.
+    key_str = f"v2_{species}_{chrom}_{start}_{end}_{build_token}"
     return hashlib.md5(key_str.encode(), usedforsecurity=False).hexdigest()[:16]
 
 
@@ -144,7 +145,14 @@ def _read_zip_csv(
         raise _OversizedCacheMemberError(
             f"Cache member {member_name!r} read size exceeds limit of {limit} bytes"
         )
-    return pd.read_csv(io.BytesIO(raw))
+    try:
+        return pd.read_csv(
+            io.BytesIO(raw), dtype=ANNOTATION_DTYPES, keep_default_na=False
+        )
+    except (ValueError, OverflowError) as exc:
+        raise pd.errors.ParserError(
+            f"Invalid annotation data in {member_name}"
+        ) from exc
 
 
 def load_annotations(

@@ -34,7 +34,8 @@ def load_gtf(
             Default "gene".
 
     Returns:
-        DataFrame with columns: chr, start, end, gene_name, strand.
+        DataFrame with chr, start, end, gene_name, strand and, when present,
+        the GTF gene_id for matching exons to genes.
 
     Example:
         >>> genes_df = load_gtf("genes.gtf", feature_type="gene")
@@ -64,11 +65,11 @@ def load_gtf(
 
     # Attribute order is irrelevant. GTF uses quoted values; GFF3 uses
     # percent-encoded key=value pairs, with Name/ID instead of gene_name/gene_id.
-    def extract_gene_name(attrs: str) -> str:
-        """Prefer a display name, then fall back to a stable identifier."""
+    def gene_attributes(attrs: str) -> tuple[str, str]:
+        """A GFF3 feature ID may identify the exon itself. Keep only explicit gene IDs."""
         values = {}
         if not isinstance(attrs, str):
-            return ""
+            return "", ""
         for attr in attrs.split(";"):
             attr = attr.strip()
             key, separator, value = attr.partition("=")
@@ -79,7 +80,7 @@ def load_gtf(
                 if len(parts) == 2:
                     key, value = parts
                     values[key] = value.strip('"')
-        return next(
+        name = next(
             (
                 values[key]
                 for key in ("gene_name", "Name", "gene_id", "ID")
@@ -88,13 +89,19 @@ def load_gtf(
             "",
         )
 
-    df["gene_name"] = df["attributes"].apply(extract_gene_name)
+        return name, values.get("gene_id", "")
+
+    features = df["attributes"].map(gene_attributes)
+    df["gene_name"] = features.str[0]
+    ids = features.str[1]
 
     # Clean chromosome names
     df["chr"] = normalize_chrom_series(df["chr"])
 
     # Select and return relevant columns
     result = df[["chr", "start", "end", "gene_name", "strand"]].copy()
+    if ids.any():
+        result["gene_id"] = ids
     logger.debug(f"Loaded {len(result)} {feature_type} features from GTF")
     check(result, GENES_LOAD)
     return result

@@ -8,6 +8,32 @@ from pylocuszoom.utils import ValidationError
 from tests.figure_probes import INTERACTIVE_BACKENDS, PROBES
 
 
+@pytest.mark.parametrize("column", ["neglog10p", "_group", "_marker", "y_pos"])
+def test_phewas_phenotype_survives_derived_columns(column):
+    frame = pd.DataFrame(
+        {column: ["alpha", "beta"], "p_value": [0.1, 0.01]}, index=[7, 7]
+    )
+    fig = StatsPlotter().plot_phewas(frame, "rs1", phenotype_col=column)
+    assert [tick.get_text() for tick in fig.axes[0].get_yticklabels()] == [
+        "beta",
+        "alpha",
+    ]
+
+
+def test_phewas_rejects_an_ambiguous_effect_column():
+    frame = pd.DataFrame(
+        [["alpha", 0.01, -1, 1]], columns=["phenotype", "p_value", "beta", "beta"]
+    )
+    with pytest.raises(PheWASValidationError, match="effect_col.*beta"):
+        StatsPlotter().plot_phewas(frame, "rs1", effect_col="beta")
+
+
+def test_phewas_invalid_probability_names_the_source_column():
+    frame = pd.DataFrame({"phenotype": ["A"], "_marker": [1.5]})
+    with pytest.raises(PheWASValidationError, match="Column '_marker'"):
+        StatsPlotter().plot_phewas(frame, "rs1", p_col="_marker")
+
+
 def test_phewas_contract_valid():
     """Test validation passes for valid PheWAS DataFrame."""
     from pylocuszoom.schemas import phewas_plot_spec
@@ -125,6 +151,8 @@ class TestPheWASNaNCategory:
         ("study_ratio", {"effect_null": 1.0}, 0.5, "triangle-down"),
         ("beta", {}, 0.5, "triangle-up"),
         ("beta", {}, -0.5, "triangle-down"),
+        ("neglog10p", {}, -0.5, "triangle-down"),
+        ("_group", {}, -0.5, "triangle-down"),
     ],
 )
 def test_phewas_effect_direction_is_relative_to_the_null(

@@ -250,6 +250,12 @@ fig = plotter.plot_stacked(
 
 Create triangular LD heatmaps showing pairwise linkage disequilibrium patterns.
 
+For both standalone and regional heatmaps, supply unique, nonempty `snp_ids`
+in matrix row order. If the DataFrame names its rows and columns, pyLocusZoom
+aligns the columns to the rows and checks the IDs against that order. For
+an unlabelled matrix the supplied IDs define the order. Conflicting labels
+raise `ValidationError` before any cells are drawn.
+
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 
 ```python
@@ -309,6 +315,14 @@ fig = plotter.plot(
 ### Colocalization Plots
 
 Visualize GWAS-eQTL colocalization by comparing association signals in a scatter plot with LD coloring.
+
+Each shared coordinate must occur once in each input. The plot matches
+normalized chromosome and position when both frames supply a chromosome,
+or position alone for a single chromosome. Filter repeated measurements or
+multiple variants at a shared coordinate before plotting. Otherwise
+`plot_coloc` raises `ValidationError` to avoid counting combinations as
+independent observations. A named lead must identify one matched row.
+`calculate_colocalization_overlap` still returns all significant coordinate matches.
 
 ![Colocalization plot](../examples/matplotlib/colocalization_plot.png)
 
@@ -1402,7 +1416,8 @@ fig = plotter.plot(
 )
 ```
 
-**Output columns:** `chr`, `start`, `end`, `gene_name`, `strand` (optional)
+**Output columns** include `chr`, `start`, `end`, `gene_name`, `strand` and
+`gene_id` when the file provides that attribute.
 
 ---
 
@@ -1472,6 +1487,7 @@ gwas_df = pd.DataFrame({
 | `start` | int | Yes | Gene start position (bp). |
 | `end` | int | Yes | Gene end position (bp). A row with `end` before `start` raises `ValidationError`. |
 | `gene_name` | str | Yes | Gene symbol for display. |
+| `gene_id` | str | No | Parent identifier shared with the exon frame. |
 | `strand` | str | No | "+" or "-" for directional arrows. |
 | `assembly` | str | No | Assembly the coordinates are in. Set on frames fetched from Ensembl; ignored when plotting. |
 
@@ -1482,8 +1498,16 @@ gwas_df = pd.DataFrame({
 | `chr` | str/int | Yes | Chromosome. |
 | `start` | int | Yes | Exon start position. |
 | `end` | int | Yes | Exon end position. A row with `end` before `start` raises `ValidationError`. |
-| `gene_name` | str | Yes | Parent gene (must match genes_df). |
+| `gene_name` | str | Yes | Parent gene symbol. |
+| `gene_id` | str | No | Parent identifier in `genes_df`. |
+| `strand` | str | No | "+" or "-" when known. |
 | `assembly` | str | No | Assembly the coordinates are in. Set on frames fetched from Ensembl; ignored when plotting. |
+
+The gene track uses `gene_id` when both frames supply it. Otherwise it matches
+by symbol. An exon must fit within its parent on the same chromosome and
+agree with its strand when both strands are known. Unmatched exons are
+skipped. If several genes still match, the plot raises `ValidationError`.
+Supply distinct `gene_id` values in both frames to resolve the ambiguity.
 
 ### Recombination DataFrame
 
@@ -1668,6 +1692,10 @@ species. An empty tuple explicitly selects PLINK's human defaults, while `None`
 means support is unknown. Relative reference, working-directory and executable
 paths resolve against the caller's directory before PLINK starts. Bare executable
 names search PATH.
+
+`calculate_ld` and `calculate_pairwise_ld` create a separate subdirectory for
+each run under `working_dir`. The files stay there for inspection, even if
+PLINK fails. Omit `working_dir` to clean up the files automatically.
 
 **Region Limit:** Maximum 5Mb per request (Ensembl API limitation). For larger regions, provide `genes_df` directly.
 

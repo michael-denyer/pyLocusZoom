@@ -2,8 +2,11 @@
 
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 
 import pytest
 
@@ -141,12 +144,7 @@ class TestCalculateLd:
     def test_a_colon_separated_snp_id_survives_the_round_trip(
         self, tmp_path, fake_plink
     ):
-        """A VCF-style lead id names a file PLINK can write and the parser can read.
-
-        The id goes into the output path, so a colon has to be sanitised
-        there while the id PLINK is asked for, and the one the parser looks
-        up in the result, stay verbatim.
-        """
+        """A VCF-style lead ID survives PLINK invocation and parsing verbatim."""
         bfile, plink_writes = fake_plink
         body = """CHR_A   BP_A    SNP_A   CHR_B   BP_B    SNP_B   R2
 1       12345   1:12345:A:G     1       1500    rs11111 0.80"""
@@ -196,34 +194,99 @@ class TestCalculateLd:
                 )
 
 
+def test_repeated_lead_cannot_reuse_an_earlier_result(tmp_path, fake_plink):
+    bfile, plink_writes = fake_plink
+    run = partial(
+        calculate_ld,
+        bfile,
+        lead_snp="rs1",
+        plink_path="/mock/plink",
+        species=None,
+        working_dir=str(tmp_path),
+    )
+    with plink_writes("CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 10 rs1 1 20 rs2 0.73\n"):
+        assert run().set_index("SNP").at["rs2", "R2"] == 0.73
+    with plink_writes(None), pytest.raises(PlinkError, match="output file not found"):
+        run()
+
+
+@pytest.mark.parametrize("partial_output", [None, "new1\nnew2\n"])
+def test_second_region_cannot_reuse_a_previous_matrix(
+    tmp_path, fake_plink, partial_output
+):
+    bfile, plink_writes = fake_plink
+    run = partial(
+        calculate_pairwise_ld,
+        bfile,
+        plink_path="/mock/plink",
+        species=None,
+        working_dir=str(tmp_path),
+    )
+    with plink_writes("1 0.73\n0.73 1\n", snplist="rs1\nrs2\n"):
+        matrix, ids = run(chrom=1, start=1, end=500)
+    assert ids == ["rs1", "rs2"]
+    assert matrix.at["rs1", "rs2"] == 0.73
+    with (
+        plink_writes(None, snplist=partial_output),
+        pytest.raises(PlinkError, match="output files missing"),
+    ):
+        run(chrom=2, start=600, end=900)
+
+
+def test_overlapping_runs_keep_their_own_inputs_and_outputs(tmp_path, fake_plink):
+    bfile, _ = fake_plink
+    parent = tmp_path / "saved runs.v1"
+    both_started = Barrier(2, timeout=10)
+
+    def fake_run(cmd, *, cwd, **kwargs):
+        both_started.wait()
+        snps = Path(cmd[cmd.index("--extract") + 1])
+        prefix = Path(cmd[cmd.index("--out") + 1])
+        assert snps.parent == prefix.parent == Path(cwd)
+        assert prefix.parent.parent == parent
+        Path(f"{prefix}.snplist").write_text(snps.read_text())
+        Path(f"{prefix}.ld").write_text("1 0.5\n0.5 1\n")
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    def run(ids):
+        _, found = calculate_pairwise_ld(
+            bfile,
+            snp_list=ids,
+            working_dir=str(parent),
+            plink_path="/mock/plink",
+            species=None,
+        )
+        return found
+
+    lists = [["rs1", "rs2"], ["rs3", "rs4"]]
+    with patch("subprocess.run", side_effect=fake_run), ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(run, lists)) == lists
+    assert (
+        sorted(path.read_text().splitlines() for path in parent.glob("*/snp_list.txt"))
+        == lists
+    )
+
+
 class TestCalculatePairwiseLd:
     """Tests for calculate_pairwise_ld function."""
 
-    @pytest.fixture
-    def mock_plink_files(self, tmp_path):
-        """Create mock PLINK files for testing."""
-        bfile = tmp_path / "test_geno"
-        (bfile.parent / f"{bfile.name}.bed").touch()
-        (bfile.parent / f"{bfile.name}.bim").touch()
-        (bfile.parent / f"{bfile.name}.fam").touch()
-        return str(bfile)
-
-    def test_empty_selection_rejected_before_plink(self, mock_plink_files):
+    def test_empty_selection_rejected_before_plink(self, fake_plink):
+        bfile, _ = fake_plink
         with patch("subprocess.run") as run, pytest.raises(ValidationError):
             calculate_pairwise_ld(
-                mock_plink_files, snp_list=[], plink_path="/usr/bin/plink", species=None
+                bfile, snp_list=[], plink_path="/usr/bin/plink", species=None
             )
         run.assert_not_called()
 
-    def test_dprime_matrix_from_plink_table(self, tmp_path, mock_plink_files):
-        (tmp_path / "pairwise_ld.ld").write_text(
+    def test_dprime_matrix_from_plink_table(self, tmp_path, fake_plink):
+        bfile, plink_writes = fake_plink
+        pairs = (
             "CHR_A BP_A SNP_A CHR_B BP_B SNP_B R DP\n"
             "1 10 001 1 20 002 -0.103507 0.112134\n"
         )
-        (tmp_path / "pairwise_ld.snplist").write_text("002\n001\n")
-        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)):
+        with plink_writes(pairs, snplist="002\n001\n"):
             matrix, ids = calculate_pairwise_ld(
-                mock_plink_files,
+                bfile,
                 working_dir=str(tmp_path),
                 metric="dprime",
                 plink_path="/usr/bin/plink",
@@ -233,14 +296,12 @@ class TestCalculatePairwiseLd:
         assert list(matrix.index) == list(matrix.columns) == ids
         assert matrix.to_numpy().tolist() == [[1, 0.112134], [0.112134, 1]]
 
-    def test_singleton_dprime_from_snplist_without_pairs(
-        self, tmp_path, mock_plink_files
-    ):
+    def test_singleton_dprime_from_snplist_without_pairs(self, tmp_path, fake_plink):
         # PLINK 1.9 writes only the snplist when there are no pairs to compute.
-        (tmp_path / "pairwise_ld.snplist").write_text("001\n")
-        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)):
+        bfile, plink_writes = fake_plink
+        with plink_writes(None, snplist="001\n"):
             matrix, ids = calculate_pairwise_ld(
-                mock_plink_files,
+                bfile,
                 working_dir=str(tmp_path),
                 metric="dprime",
                 plink_path="/usr/bin/plink",
@@ -249,100 +310,81 @@ class TestCalculatePairwiseLd:
         assert ids == ["001"]
         assert matrix.at["001", "001"] == 1.0
 
-    def test_writes_snp_list_file(self, tmp_path, mock_plink_files):
-        """Should write SNP list to file when snp_list provided."""
-        with patch("pylocuszoom.ld.find_plink", return_value="/usr/bin/plink1.9"):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=1, stderr="error")
+    def test_failed_run_keeps_its_files_but_cannot_supply_the_next(
+        self, tmp_path, fake_plink
+    ):
+        bfile, plink_writes = fake_plink
+        run = partial(
+            calculate_pairwise_ld,
+            bfile,
+            snp_list=["rs1", "rs2", "rs3"],
+            working_dir=str(tmp_path),
+            species="canine",
+            plink_path="/mock/plink",
+        )
+        with plink_writes(
+            None, returncode=1, stderr="error", snplist="rs1\nrs2\nrs3\n"
+        ) as failed:
+            with pytest.raises(PlinkError, match="exit code 1"):
+                run()
+        cmd = failed.call_args.args[0]
+        snps = Path(cmd[cmd.index("--extract") + 1])
+        assert snps.read_text().splitlines() == ["rs1", "rs2", "rs3"]
+        with (
+            plink_writes("1 0 0\n0 1 0\n0 0 1\n"),
+            pytest.raises(PlinkError, match="snplist"),
+        ):
+            run()
+        assert snps.exists()
 
-                with pytest.raises(PlinkError):
-                    calculate_pairwise_ld(
-                        bfile_path=mock_plink_files,
-                        snp_list=["rs1", "rs2", "rs3"],
-                        working_dir=str(tmp_path),
-                        species="canine",
-                    )
-
-                # Check the SNP list file was written (before PLINK ran)
-                snp_list_file = tmp_path / "snp_list.txt"
-                assert snp_list_file.exists()
-                content = snp_list_file.read_text()
-                assert "rs1" in content
-                assert "rs2" in content
-                assert "rs3" in content
-
-    def test_region_mode_returns_every_snp_plink_kept(self, tmp_path, mock_plink_files):
-        """Given a region and no SNP list, the result is whatever PLINK retained.
-
-        Region mode writes no snp_list.txt, so there is nothing to check the
-        result against and no SNP can go missing.
-        """
-        (tmp_path / "pairwise_ld.ld").write_text("1.0\t0.70\n0.70\t1.0")
-        (tmp_path / "pairwise_ld.snplist").write_text("rs1\nrs2")
-
-        with patch("pylocuszoom.ld.find_plink", return_value="/usr/bin/plink1.9"):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
-
-                matrix, snp_ids = calculate_pairwise_ld(
-                    bfile_path=mock_plink_files,
-                    chrom=1,
-                    start=1000000,
-                    end=2000000,
-                    working_dir=str(tmp_path),
-                    species="canine",
-                )
-
+    def test_region_mode_returns_every_snp_plink_kept(self, tmp_path, fake_plink):
+        """Given a region and no SNP list, the result is whatever PLINK retained."""
+        bfile, plink_writes = fake_plink
+        with plink_writes("1.0\t0.70\n0.70\t1.0", snplist="rs1\nrs2") as run:
+            matrix, snp_ids = calculate_pairwise_ld(
+                bfile,
+                chrom=1,
+                start=1000000,
+                end=2000000,
+                working_dir=str(tmp_path),
+                plink_path="/mock/plink",
+                species="canine",
+            )
         assert snp_ids == ["rs1", "rs2"]
         assert matrix.loc["rs1", "rs2"] == 0.70
-        assert not (tmp_path / "snp_list.txt").exists()
+        assert "--extract" not in run.call_args.args[0]
+        assert not list(tmp_path.rglob("snp_list.txt"))
 
-    def test_raises_validation_error_for_missing_snps(self, tmp_path, mock_plink_files):
+    def test_raises_validation_error_for_missing_snps(self, tmp_path, fake_plink):
         """Should raise ValidationError when requested SNPs not in reference."""
-        from pylocuszoom.utils import ValidationError
-
-        # Create output files with only rs1 and rs2 (missing rs3)
-        ld_file = tmp_path / "pairwise_ld.ld"
-        snplist_file = tmp_path / "pairwise_ld.snplist"
-        ld_file.write_text("1.0\t0.85\n0.85\t1.0")
-        snplist_file.write_text("rs1\nrs2")
-
-        with patch("pylocuszoom.ld.find_plink", return_value="/usr/bin/plink1.9"):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
-
-                with pytest.raises(
-                    ValidationError, match="SNPs not found in reference panel"
-                ):
-                    calculate_pairwise_ld(
-                        bfile_path=mock_plink_files,
-                        snp_list=["rs1", "rs2", "rs3"],  # rs3 not in output
-                        working_dir=str(tmp_path),
-                        species="canine",
-                    )
-
-    def test_returns_matrix_and_snp_ids_on_success(self, tmp_path, mock_plink_files):
-        """Should return (matrix, snp_ids) tuple on successful computation."""
-        # Create output files
-        ld_file = tmp_path / "pairwise_ld.ld"
-        snplist_file = tmp_path / "pairwise_ld.snplist"
-        ld_file.write_text("1.0\t0.85\t0.45\n0.85\t1.0\t0.60\n0.45\t0.60\t1.0")
-        snplist_file.write_text("rs1\nrs2\nrs3")
-
-        with patch("pylocuszoom.ld.find_plink", return_value="/usr/bin/plink1.9"):
-            with patch("subprocess.run") as mock_run:
-                mock_run.return_value = MagicMock(returncode=0, stderr="")
-
-                matrix, snp_ids = calculate_pairwise_ld(
-                    bfile_path=mock_plink_files,
+        bfile, plink_writes = fake_plink
+        with plink_writes("1.0\t0.85\n0.85\t1.0", snplist="rs1\nrs2"):
+            with pytest.raises(
+                ValidationError, match="SNPs not found in reference panel"
+            ):
+                calculate_pairwise_ld(
+                    bfile,
                     snp_list=["rs1", "rs2", "rs3"],
                     working_dir=str(tmp_path),
+                    plink_path="/mock/plink",
                     species="canine",
                 )
 
-                assert matrix.shape == (3, 3)
-                assert snp_ids == ["rs1", "rs2", "rs3"]
-                assert matrix.loc["rs1", "rs2"] == 0.85
+    def test_returns_matrix_and_snp_ids_on_success(self, tmp_path, fake_plink):
+        """Should return (matrix, snp_ids) tuple on successful computation."""
+        bfile, plink_writes = fake_plink
+        body = "1.0\t0.85\t0.45\n0.85\t1.0\t0.60\n0.45\t0.60\t1.0"
+        with plink_writes(body, snplist="rs1\nrs2\nrs3"):
+            matrix, snp_ids = calculate_pairwise_ld(
+                bfile,
+                snp_list=["rs1", "rs2", "rs3"],
+                working_dir=str(tmp_path),
+                plink_path="/mock/plink",
+                species="canine",
+            )
+        assert matrix.shape == (3, 3)
+        assert snp_ids == ["rs1", "rs2", "rs3"]
+        assert matrix.loc["rs1", "rs2"] == 0.85
 
 
 ENTRY_POINTS = [
@@ -426,11 +468,6 @@ class TestPlinkFailureModes:
 def test_plink_paths_resolve_from_caller_before_changing_directory(
     tmp_path, monkeypatch, pairwise, relative_input, relative_output
 ):
-    import subprocess
-    from pathlib import Path
-
-    from pylocuszoom.ld import calculate_pairwise_ld
-
     monkeypatch.chdir(tmp_path)
     for suffix in (".bed", ".bim", ".fam"):
         (tmp_path / f"reference{suffix}").write_bytes(b"")

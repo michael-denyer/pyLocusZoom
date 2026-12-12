@@ -8,6 +8,25 @@ import pandas as pd
 from .exceptions import ValidationError
 
 
+def _snp_labels(axis: pd.Index, name: str) -> pd.Index:
+    """CSV integer row IDs and text column IDs must compare the same way."""
+    if isinstance(axis, pd.MultiIndex) or axis.hasnans:
+        raise ValidationError(f"{name} must contain one non-null SNP ID per variant")
+    labels = axis.astype(str)
+    if not labels.is_unique or (labels.str.strip() == "").any():
+        raise ValidationError(f"{name} must contain unique, nonempty SNP IDs")
+    return labels
+
+
+def _positional(axis: pd.Index) -> bool:
+    """An explicit integer ID index can have the same values as a default axis."""
+    return (
+        isinstance(axis, pd.RangeIndex)
+        and axis.name is None
+        and axis.equals(pd.RangeIndex(len(axis)))
+    )
+
+
 def prepare_ld_matrix(
     matrix: Union[pd.DataFrame, np.ndarray], snp_ids: Optional[List[str]]
 ) -> tuple[np.ndarray, List[str]]:
@@ -24,30 +43,32 @@ def prepare_ld_matrix(
         raise ValidationError(
             f"ld_matrix must contain at least one SNP, got shape {data.shape}"
         )
+    labels = None
+    rows = pd.RangeIndex(data.shape[0]).astype(str)
     if isinstance(matrix, pd.DataFrame):
-        # Compare as strings: read_csv(index_col=0) parses numeric ids in the
-        # index as int but keeps the header row's labels as str.
-        rows, cols = matrix.index.astype(str), matrix.columns.astype(str)
-        if not rows.is_unique or not cols.is_unique:
-            raise ValidationError("LD matrix SNP labels must be unique on each axis")
+        rows = _snp_labels(matrix.index, "LD matrix rows")
+        cols = _snp_labels(matrix.columns, "LD matrix columns")
+        named_rows = not _positional(matrix.index)
+        named_cols = not _positional(matrix.columns)
+        if named_rows or named_cols:
+            labels = rows if named_rows else cols
         if not rows.equals(cols):
             order = cols.get_indexer(rows)
             if (order >= 0).all():
                 data = data[:, order]
-            elif not (
-                matrix.index.equals(pd.RangeIndex(len(rows)))
-                or matrix.columns.equals(pd.RangeIndex(len(cols)))
-            ):
+                labels = rows
+            elif named_rows and named_cols:
                 raise ValidationError("LD matrix row and column SNP IDs must match")
     if snp_ids is None:
-        snp_ids = (
-            list(matrix.index.astype(str))
-            if isinstance(matrix, pd.DataFrame)
-            else [str(i) for i in range(data.shape[0])]
-        )
+        return data, rows.tolist()
     if data.shape[0] != len(snp_ids):
         raise ValidationError(
             f"snp_ids length ({len(snp_ids)}) does not match matrix "
             f"dimension ({data.shape[0]})"
         )
-    return data, snp_ids
+    supplied = _snp_labels(pd.Index(snp_ids), "snp_ids")
+    if labels is not None and not labels.equals(supplied):
+        raise ValidationError(
+            "snp_ids must match the LD matrix SNP labels in row order"
+        )
+    return data, supplied.tolist()

@@ -50,6 +50,7 @@ def _project_coloc_input(
     name: str,
     pos_col: str,
     p_col: str,
+    chrom_col: Optional[str],
     effect_col: Optional[str] = None,
     rs_col: Optional[str] = None,
     ld_col: Optional[str] = None,
@@ -76,9 +77,50 @@ def _project_coloc_input(
             **{role: df[source] for role, source in roles.items()},
         }
     )
-    return prepare_pvalue_data(
-        projected, f"p_{name}", "coloc", out_col=f"neglog10_{name}"
+    chrom = resolve_column(
+        df,
+        chrom_col,
+        parameter="chrom_col",
+        optional_default=Canonical.CHROM,
+        frame=f"the {name.upper()} data",
     )
+    if chrom is not None:
+        if df[chrom].isna().any():
+            raise ValidationError(f"Expected a non-null chromosome in {name}.{chrom}")
+        projected["chr"] = normalize_chrom_series(df[chrom])
+    return prepare_pvalue_data(
+        projected, f"p_{name}", "coloc", out_col=f"neglog10_{name}", source_p_col=p_col
+    )
+
+
+def _pair_coordinates(gwas: pd.DataFrame, eqtl: pd.DataFrame) -> pd.DataFrame:
+    """Pair only shared coordinates, before a many-to-many join can expand them."""
+    keys = ["pos"]
+    if "chr" in gwas and "chr" in eqtl:
+        keys = ["chr", "pos"]
+    elif "chr" in gwas or "chr" in eqtl:
+        scoped = gwas if "chr" in gwas else eqtl
+        if scoped["chr"].nunique() > 1:
+            raise ValidationError(
+                "Only one coloc input has a chromosome column and it spans several "
+                "chromosomes. Add the column to both or filter to one chromosome."
+            )
+    left, right = gwas.set_index(keys), eqtl.set_index(keys)
+    shared = left.index.intersection(right.index, sort=False)
+    if shared.empty:
+        raise ValidationError(
+            "No overlapping positions between GWAS and eQTL DataFrames"
+        )
+    left, right = left.loc[shared], right.loc[shared]
+    for name, index in (("GWAS", left.index), ("eQTL", right.index)):
+        if not index.is_unique:
+            examples = index[index.duplicated()].unique()[:3].tolist()
+            raise ValidationError(
+                "Colocalization requires one row per shared coordinate in each input. "
+                f"{name} has repeated {', '.join(keys)} values including {examples}. "
+                "Select a single variant or result per coordinate before plotting."
+            )
+    return left.join(right, validate="one_to_one").reset_index()
 
 
 def _merge_and_transform(
@@ -97,6 +139,7 @@ def _merge_and_transform(
         name="gwas",
         pos_col=config.pos_col,
         p_col=config.gwas_p_col,
+        chrom_col=config.chrom_col,
         effect_col=gwas_effect,
         rs_col=config.rs_col,
         ld_col=config.ld_col,
@@ -106,33 +149,10 @@ def _merge_and_transform(
         name="eqtl",
         pos_col=config.pos_col,
         p_col=config.eqtl_p_col,
+        chrom_col=config.chrom_col,
         effect_col=eqtl_effect,
     )
-    keys = ["pos"]
-    chrom = config.chrom_col
-    carriers = [df for df in (gwas_df, eqtl_df) if chrom is not None and chrom in df]
-    if chrom == Canonical.CHROM and len(carriers) == 1:
-        # The default column on one side only: the other frame is scoped to
-        # one chromosome, so matching on position is safe only if this is too.
-        if carriers[0][chrom].nunique(dropna=False) > 1:
-            raise ValidationError(
-                f"Only one coloc input has a chromosome column {chrom!r} and it "
-                "spans several chromosomes; add the column to the other input "
-                "or filter both to one chromosome"
-            )
-    elif chrom is not None and (chrom != Canonical.CHROM or carriers):
-        for source, projected in ((gwas_df, gwas), (eqtl_df, eqtl)):
-            if chrom not in source or source[chrom].isna().any():
-                raise ValidationError(
-                    f"Both coloc inputs need a non-null chromosome column {chrom!r}"
-                )
-            projected["chr"] = normalize_chrom_series(source[chrom])
-        keys.append("chr")
-    merged = pd.merge(gwas, eqtl, on=keys, how="inner")
-    if merged.empty:
-        raise ValidationError(
-            "No overlapping positions between GWAS and eQTL DataFrames"
-        )
+    merged = _pair_coordinates(gwas, eqtl)
     if config.color_by_effect:
         merged["color"] = merged.apply(
             lambda row: _get_effect_agreement_color(
@@ -174,6 +194,10 @@ def _resolve_lead_idx(merged: pd.DataFrame, config: ColocConfig) -> Optional[Any
         if len(matches) == 0:
             raise ValidationError(
                 f"lead_snp '{config.lead_snp}' not found in merged data"
+            )
+        if len(matches) > 1:
+            raise ValidationError(
+                f"lead_snp '{config.lead_snp}' matches multiple coordinates"
             )
         return matches.index[0]
     if "ld" in merged:

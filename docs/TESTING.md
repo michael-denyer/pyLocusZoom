@@ -66,7 +66,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Subject | Owning file |
 |---|---|
 | Regional `LocusZoomPlotter`: construction, plot options, region selection, lead resolution, stacked-list validation | `tests/test_plotter_regional.py` |
-| Automatic gene fetching for the regional gene track | `tests/test_plotter_genes.py` |
+| Automatic gene fetching and supplied exons on the regional gene track | `tests/test_plotter_genes.py` |
 | LD colouring and the LD heatmap panel in regional plots | `tests/test_plotter_ld.py` |
 | The recombination overlay in regional plots | `tests/test_plotter_recombination.py` |
 | Regional plots rendered through each backend | `tests/test_plotter_backends.py` |
@@ -82,7 +82,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | `GenomeWideStyle` across the genome-wide plotters | `tests/test_genomewide_style.py` |
 | The threshold key on Manhattan and Miami panels, on every backend | `tests/test_threshold_legend.py` |
 | `MiamiPlotter` | `tests/test_miami_plotter.py` |
-| `ColocPlotter` | `tests/test_coloc_plotter.py`; the `coloc_plot_spec` contract in `tests/test_coloc.py` |
+| `ColocPlotter` | `tests/test_coloc_plotter.py` for drawing and options, `tests/test_coloc.py` for column validation and coordinate pairing |
 | `LDHeatmapPlotter` | `tests/test_ld_heatmap_plotter.py` |
 | `StatsPlotter`, PheWAS, forest | `tests/test_stats_plotter.py`, `tests/test_phewas.py`, `tests/test_forest.py` |
 | Fine-mapping data and the fine-mapping panel | `tests/test_finemapping.py` |

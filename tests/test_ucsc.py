@@ -114,6 +114,20 @@ class TestUCSCGeneFetch:
         assert "assembly" in genes.columns
         assert "exon_id" in exons.columns
 
+    def test_missing_symbol_uses_same_transcript_for_gene_and_exons(self):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        transcript = refseq_payload()["ncbiRefSeq"][0]
+        del transcript["name2"]
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response({"ncbiRefSeq": [transcript]}),
+        ):
+            genes, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+        assert genes["gene_name"].tolist() == [transcript["name"]]
+        assert exons["gene_name"].tolist() == [transcript["name"]] * 2
+        assert exons["gene_id"].tolist() == [genes.iloc[0]["gene_id"]] * 2
+
     def test_api_error_raises(self):
         """A service failure stays distinct from an empty region."""
         import requests

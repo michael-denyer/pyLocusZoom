@@ -422,3 +422,39 @@ def test_heatmap_rejects_mismatched_snp_labels(small_ld_matrix):
     matrix = small_ld_matrix.rename(columns={"rs1": "unknown"})
     with pytest.raises(ValidationError):
         LDHeatmapPlotter().plot_ld_heatmap(matrix)
+
+
+@pytest.mark.parametrize("ids", [["a", "a"], ["a", None], ["a", ""], [1, "1"]])
+def test_positional_matrix_needs_distinct_nonempty_ids(ids):
+    with pytest.raises(ValidationError, match="snp_ids"):
+        LDHeatmapPlotter().plot_ld_heatmap(np.eye(2), snp_ids=ids)
+
+
+@pytest.mark.parametrize("axis", ["index", "columns"])
+def test_explicit_ids_must_agree_with_a_single_labelled_axis(small_ld_matrix, axis):
+    ids = list(small_ld_matrix.index)
+    matrix = small_ld_matrix.set_axis(pd.RangeIndex(3), axis=axis)
+    plotter = LDHeatmapPlotter()
+    with pytest.raises(ValidationError, match="snp_ids.*order"):
+        plotter.plot_ld_heatmap(matrix, ids[::-1])
+    assert tick_labels(plotter.plot_ld_heatmap(matrix, ids)) == (ids, ids)
+
+
+def test_heatmap_keeps_default_row_numbers_without_explicit_ids(small_ld_matrix):
+    matrix = small_ld_matrix.reset_index(drop=True)
+    labels = ["0", "1", "2"]
+    assert tick_labels(LDHeatmapPlotter().plot_ld_heatmap(matrix)) == (labels, labels)
+
+
+def test_explicit_integer_labels_cannot_be_swapped_like_default_positions():
+    labelled = pd.DataFrame(np.eye(2), index=[0, 1], columns=[0, 1])
+    with pytest.raises(ValidationError, match="snp_ids.*order"):
+        LDHeatmapPlotter().plot_ld_heatmap(labelled, ["1", "0"])
+
+
+def test_labelled_matrix_aligns_columns_before_applying_explicit_ids(small_ld_matrix):
+    plotter = LDHeatmapPlotter()
+    ids = list(small_ld_matrix.index)
+    expected = drawn_cells(plotter.plot_ld_heatmap(small_ld_matrix))
+    actual = drawn_cells(plotter.plot_ld_heatmap(small_ld_matrix.iloc[:, ::-1], ids))
+    np.testing.assert_allclose(actual, expected, equal_nan=True)

@@ -326,7 +326,9 @@ class TestPrepareCategoricalData:
         from pylocuszoom.manhattan import prepare_categorical_data
 
         df = pd.DataFrame({"p_value": [0.05]})
-        with pytest.raises(ValueError, match="not found"):
+        with pytest.raises(
+            ValidationError, match="category_col='missing' names no column"
+        ):
             prepare_categorical_data(df, category_col="missing")
 
     def test_respects_custom_category_order(self, sample_categorical_df):

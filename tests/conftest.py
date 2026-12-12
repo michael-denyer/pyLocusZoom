@@ -425,11 +425,13 @@ def fake_plink(tmp_path):
     for suffix in (".bed", ".bim", ".fam"):
         bfile.with_suffix(suffix).write_bytes(b"")
 
-    def plink_writes(ld_body, returncode=0, stderr=""):
+    def plink_writes(ld_body, returncode=0, stderr="", *, snplist=None):
         def fake_run(cmd, **kwargs):
             out_prefix = cmd[cmd.index("--out") + 1]
             if ld_body is not None:
                 pathlib.Path(f"{out_prefix}.ld").write_text(ld_body)
+            if snplist is not None:
+                pathlib.Path(f"{out_prefix}.snplist").write_text(snplist)
             return subprocess.CompletedProcess(cmd, returncode, "", stderr)
 
         return patch("subprocess.run", side_effect=fake_run)

@@ -9,9 +9,10 @@ from matplotlib.markers import MarkerStyle
 
 from pylocuszoom import ValidationError
 from pylocuszoom.backends import BUILTIN_BACKENDS
-from pylocuszoom.colors import get_phewas_category_color
+from pylocuszoom.colors import FOREST_MARKER_COLOR, get_phewas_category_color
 from pylocuszoom.stats_plotter import StatsPlotter
 from tests.conftest import FIGURE_TYPES
+from tests.figure_probes import PROBES
 
 
 def _scatters(fig):
@@ -213,6 +214,27 @@ class TestPheWASEdgeCases:
 
 
 class TestForestPlotEdgeCases:
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_forest_keeps_effects_named_y_pos(self, backend):
+        frame = pd.DataFrame(
+            {
+                "study": ["A", "B"],
+                "y_pos": [0.25, 0.75],
+                "ci_lower": [0.0, 0.0],
+                "ci_upper": [1.0, 1.0],
+            },
+            index=[4, 4],
+        )
+        original = frame.copy()
+        fig = StatsPlotter(backend=backend).plot_forest(
+            frame, "rs1", effect_col="y_pos"
+        )
+        assert PROBES[backend].marker_points(fig, color=FOREST_MARKER_COLOR) == [
+            (0.25, 1.0),
+            (0.75, 0.0),
+        ]
+        pd.testing.assert_frame_equal(frame, original)
+
     def test_forest_rejects_absent_weight_col(self, stats_plotter):
         """A misspelt weight_col used to draw equal-size markers silently."""
         df = pd.DataFrame(

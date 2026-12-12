@@ -74,9 +74,14 @@ def _is_coding(row: dict) -> bool:
     return str(row.get("name", "")).startswith(_CODING_PREFIXES)
 
 
+def _gene_symbol(row: dict) -> str:
+    """Use the same RefSeq group key for the gene and each of its exons."""
+    return row.get("name2") or row.get("name") or ""
+
+
 def _gene_record(row: dict, chrom_str: str, assembly: str) -> dict:
     """Seed a gene row from the first transcript carrying its symbol."""
-    symbol = row.get("name2") or row.get("name", "")
+    symbol = _gene_symbol(row)
     return {
         "chr": chrom_str,
         "start": int(row.get("txStart", 0)) + 1,
@@ -99,14 +104,16 @@ def _exon_record(
 ) -> dict:
     """Build one exon row from a transcript row and one exon's coordinates."""
     transcript = str(row.get("name", ""))
+    symbol = _gene_symbol(row)
     return {
         "chr": chrom_str,
         "start": int(exon_start) + 1,
         "end": int(exon_end),
-        "gene_name": row.get("name2", ""),
+        "gene_name": symbol,
         "exon_id": f"{transcript}_exon{index + 1}",
         "transcript_id": transcript,
         "assembly": assembly,
+        "gene_id": symbol,
     }
 
 
@@ -122,7 +129,7 @@ def _genes_from_rows(
 
     genes: dict[str, dict] = {}
     for row in rows:
-        symbol = row.get("name2") or row.get("name")
+        symbol = _gene_symbol(row)
         if not symbol:
             continue
         gene = genes.get(symbol)
