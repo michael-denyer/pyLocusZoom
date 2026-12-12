@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.5.0] - 2026-12-12
+
+### Added
+
+- `StatsPlotter.plot_phewas` accepts `effect_null` to set the reference value for effect direction. Pass `effect_null=1.0` for odds ratios stored under a custom column name.
+
 ### Fixed
 
 - `clear_gene_cache` removes only recognised annotation archives and legacy gene and exon CSVs. Unrelated files in a shared cache directory are preserved.
@@ -15,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Regional plots preserve caller-defined columns and rank leads before clipping p-values for display. Liftover keeps the requested lead when two variants map to one position and computes margins from the surviving rows even with duplicate index labels. SNP label exclusion works on both sides of unsigned positions.
 - Disabling recombination also hides supplied maps. Enabled maps are validated, and the managed canine maps are used only for canine queries. Liftover accepts unhashable coordinate converters and leaves gaps where interval boundaries no longer line up. Automatic gene lookup reports a missing source with `ValidationError`.
 - Colocalization plots reject invalid positions before joining. The overlap helper checks both sets of p-values and the threshold. Genome-wide plots reject missing chromosome identifiers on rows that survive p-value filtering, keeping Manhattan and QQ panels consistent.
-- PheWAS uses 1 as the reference for an `OR` column and accepts `effect_null` for other scales. Rows with missing categories or effects stay visible. The eQTL panel also retains variants with missing effects. Fine-mapping panels accept missing set membership alongside integer set IDs.
+- PheWAS uses 1 as the reference for an `OR` column regardless of letter case. Rows with missing categories or effects stay visible. The eQTL panel also retains variants with missing effects. Fine-mapping panels accept missing set membership alongside integer set IDs.
 - LD heatmaps distinguish missing values from the blank triangle and reject SNP identifiers with ambiguous positions. Regional axes show active significance lines and distinct labels for narrow windows. Tall Plotly Manhattan and QQ grids leave space for every row.
 - Notebook migration adds the imports required by nested panel models when the notebook imports the package under an alias.
 
