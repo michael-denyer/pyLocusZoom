@@ -6,9 +6,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from pylocuszoom import GenomeWideConfig
+from pylocuszoom import GenomeWideConfig, GenomeWideStyle
 from pylocuszoom.exceptions import ValidationError
-from pylocuszoom.manhattan import prepare_categorical_data, prepare_genomewide_frames
+from pylocuszoom.manhattan import (
+    GenomeLayout,
+    prepare_categorical_data,
+    prepare_genomewide_frames,
+)
 from pylocuszoom.manhattan_plotter import ManhattanPlotter
 
 
@@ -147,23 +151,44 @@ class TestPrepareManhattanData:
         expected = -np.log10(0.05)
         assert np.isclose(result["neglog10p"].iloc[0], expected, rtol=0.01)
 
-    def test_adds_cumulative_position(self, manhattan_snp_df):
-        """Should compute cumulative x positions across chromosomes."""
-        result = prepare_genomewide_frames(
-            [manhattan_snp_df], GenomeWideConfig(), species="human"
-        )[0].frame
-        assert "_cumulative_pos" in result.columns
-        # Positions should be monotonically increasing when sorted
-        sorted_result = result.sort_values("_cumulative_pos")
-        assert sorted_result["_cumulative_pos"].is_monotonic_increasing
+    def test_cumulative_order_keeps_ids_aligned_at_ties(self):
+        frame = pd.DataFrame(
+            {
+                "chr": [2, 1, 2, 1],
+                "pos": [5, 10, 5, 2],
+                "rs": ["first", "a", "second", "b"],
+                "p_value": 0.2,
+            }
+        )
+        (prepared,) = prepare_genomewide_frames(
+            [frame], GenomeWideConfig(), species="human", rs_col="rs"
+        )
+        assert prepared.frame[prepared.x_col].tolist() == [2, 10, 1_000_015, 1_000_015]
+        assert prepared.frame["rs"].tolist() == ["b", "a", "first", "second"]
 
-    def test_adds_color_column(self, manhattan_snp_df):
-        """Should assign colors to each variant."""
-        result = prepare_genomewide_frames(
-            [manhattan_snp_df], GenomeWideConfig(), species="human"
-        )[0].frame
-        assert "_color" in result.columns
-        assert all(c.startswith("#") for c in result["_color"])
+    def test_ticks_average_all_shifted_points_across_unequal_frames(self):
+        first = pd.DataFrame({"chr": [1, 2], "pos": [1, 2], "p_value": 0.1})
+        second = pd.DataFrame({"chr": [2, 2], "pos": [1, 1], "p_value": 0.2})
+        prepared = prepare_genomewide_frames(
+            [first, second],
+            GenomeWideConfig(),
+            species="human",
+            style=GenomeWideStyle(chrom_gap=0),
+        )
+        # Chromosome 2 has points at 3, 2 and 2 on the shared axis.
+        assert prepared[0].layout.tick_positions == [1, 7 / 3]
+
+    def test_a_large_chromosome_total_cannot_wrap_the_tick(self):
+        high = 2**53 - 1
+        frame = pd.DataFrame(
+            {"chr": 1, "pos": [high - 1] + [high] * 2047, "p_value": 0.2}
+        )
+        (prepared,) = prepare_genomewide_frames(
+            [frame], GenomeWideConfig(), species="human"
+        )
+        assert prepared.layout.tick_positions == [high]
+        left, right = prepared.layout.x_limits
+        assert left < high - 1 < high < right
 
     def test_carries_chrom_centers_in_layout(self, manhattan_snp_df):
         """Should store chromosome center positions for axis labels."""
@@ -196,8 +221,8 @@ class TestPrepareManhattanData:
 
         assert prepared_first.layout is prepared_second.layout
         first_frame, second_frame = prepared_first.frame, prepared_second.frame
-        chr2_first = first_frame.loc[first_frame["_chrom_str"] == "2"]
-        chr2_second = second_frame.loc[second_frame["_chrom_str"] == "2"]
+        chr2_first = first_frame.loc[first_frame["chr"] == "2"]
+        chr2_second = second_frame.loc[second_frame["chr"] == "2"]
         assert (
             chr2_first["_cumulative_pos"].iloc[0]
             == chr2_second["_cumulative_pos"].iloc[0]
@@ -230,10 +255,8 @@ class TestPrepareManhattanData:
             0
         ].frame
         # Unknown chromosome should have larger cumulative position
-        chrom1_pos = result[result["_chrom_str"] == "1"]["_cumulative_pos"].iloc[0]
-        unknown_pos = result[result["_chrom_str"] == "UNKNOWN"]["_cumulative_pos"].iloc[
-            0
-        ]
+        chrom1_pos = result[result["chr"] == "1"]["_cumulative_pos"].iloc[0]
+        unknown_pos = result[result["chr"] == "UNKNOWN"]["_cumulative_pos"].iloc[0]
         assert unknown_pos > chrom1_pos
 
 
@@ -254,12 +277,12 @@ class TestCumulativePositionVectorization:
         ].frame
 
         # Chromosome 1 offset is 0
-        chrom1 = result[result["_chrom_str"] == "1"].sort_values("pos")
+        chrom1 = result[result["chr"] == "1"].sort_values("pos")
         assert chrom1["_cumulative_pos"].iloc[0] == 1000
         assert chrom1["_cumulative_pos"].iloc[1] == 5000
 
         # Chromosome 2 offset = max(chrom1 pos) + 1_000_000 = 5000 + 1_000_000 = 1_005_000
-        chrom2 = result[result["_chrom_str"] == "2"].sort_values("pos")
+        chrom2 = result[result["chr"] == "2"].sort_values("pos")
         expected_offset = 5000 + 1_000_000
         assert chrom2["_cumulative_pos"].iloc[0] == expected_offset + 2000
         assert chrom2["_cumulative_pos"].iloc[1] == expected_offset + 3000
@@ -311,15 +334,6 @@ class TestPrepareCategoricalData:
             sample_categorical_df, category_col="phenotype"
         ).frame
         assert "_x_pos" in result.columns
-
-    def test_adds_color(self, sample_categorical_df):
-        """Should assign colors to categories."""
-        from pylocuszoom.manhattan import prepare_categorical_data
-
-        result = prepare_categorical_data(
-            sample_categorical_df, category_col="phenotype"
-        ).frame
-        assert "_color" in result.columns
 
     def test_validates_category_column(self):
         """Should raise on missing category column."""
@@ -544,6 +558,14 @@ class TestCategoricalManhattanNaNHandling:
 
 class TestChromosomeLayoutOrder:
     """Species chromosome codes lay out in genome order, not appended after."""
+
+    def test_layout_matches_integer_chromosomes_to_ordered_labels(self):
+        frame = pd.DataFrame({"chr": [1, "X", 2], "pos": [90, 40, 70]})
+        layout = GenomeLayout.from_frames(
+            [frame], chrom_col="chr", pos_col="pos", order=["2", "1", "X"], gap=0
+        )
+        assert layout.tick_labels == ["2", "1", "X"]
+        assert layout.tick_positions == [70, 160, 200]
 
     @staticmethod
     def _tick_labels(species, chroms):

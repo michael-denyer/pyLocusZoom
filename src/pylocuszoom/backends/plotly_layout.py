@@ -152,6 +152,18 @@ def panel_bottom(panel: _Panel) -> float:
     return yaxis.domain[0] if yaxis and yaxis.domain else 0.01
 
 
+def next_legend_key(layout: go.Layout) -> str:
+    """Find the first unused legend in the explicitly configured layout."""
+    # Iterating Layout includes schema defaults, even an unused first legend.
+    configured = layout.to_plotly_json()
+    key = "legend"
+    index = 1
+    while key in configured:
+        index += 1
+        key = f"legend{index}"
+    return key
+
+
 def configure_legend(
     panel: _Panel,
     legend_key: str,

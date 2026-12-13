@@ -11,6 +11,7 @@ from typing import Any, List, Optional, Tuple
 
 import pandas as pd
 
+from ._data import validate_threshold
 from ._figure import FigurePlan, render_figure
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
@@ -361,6 +362,10 @@ class ManhattanPlotter:
             significance_threshold, self.genomewide_threshold
         )
 
+        if suggestive_threshold is not None:
+            suggestive_threshold = validate_threshold(
+                suggestive_threshold, parameter="suggestive_threshold"
+            )
         manhattan = prepare_genomewide_frames(
             [df], config, species=self.species, style=style
         )[0]

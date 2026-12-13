@@ -55,7 +55,7 @@ graph TD
 
     subgraph Prepare["Data Preparation"]
         DATA[_data.py: shared p-value intake]
-        ASSOC["panels/association.py:<br/>AssociationInput selects rows<br/>and resolves the lead"]
+        ASSOC["panels/association.py:<br/>AssociationSource selects rows<br/>and resolves the lead"]
         LDENR["_ld_enrichment.py:<br/>LD by SNP id"]
         LD[ld.py: PLINK wrapper]
         RECOMB["recombination.py: maps<br/>(lifted by _liftover.py)"]
@@ -204,8 +204,11 @@ stages:
    column role like the others: a frame without `chrom_col` raises unless the
    caller passes `chrom_col=None` for position-only selection. Every input
    error, including a config model's, raises `pylocuszoom.ValidationError`.
-   P-value-bearing plot paths then share `_data.prepare_pvalue_data()`, which
-   drops or rejects null, non-numeric and out-of-range p-values as the
+   A `NumericField` carries the entire position rule. MatrixEQTL and CAVIAR
+   may omit it and must meet the same checks when it is present. The loader
+   engine resolves output names before transforming or filtering rows.
+   P-value-bearing plot paths share `_data.prepare_pvalue_data()`, which
+   drops or rejects null, non-real, non-numeric and out-of-range p-values as the
    family's row of `_data.P_VALUE_POLICY` says, and takes a finite `-log10`.
 3. **Region filtering and LD.** Rows are filtered to `[start, end]` on the
    requested chromosome, compared through `utils.normalize_chrom_series`.
@@ -247,17 +250,16 @@ stages:
    (`ColumnConfig`, `DisplayConfig`, `LDConfig`, `PanelInputs`,
    `LiftoverConfig`) and a per-call `significance_threshold`, so each
    option is declared once, on the model that owns it. They compose those
-   into a `PlotConfig`, which holds the cross-model rules, select each
-   frame's rows with `AssociationInput.prepare`, then share one private
-   pipeline, `_render_regional`. It builds the LD heatmap panel
-   (`panels.ld_heatmap_panels`), resolves the gene and recombination layers
-   (`_resolve_annotations`), builds the fine-mapping, eQTL and gene panels
-   (`panels.optional_panels`) before PLINK runs, and colours each
-   association frame by LD (`_association_panels`), building every panel
-   through its own
-   constructor (`AssociationPanel.from_input`, `FinemappingPanel.from_frame`,
-   `EqtlPanel.from_frame`, `GenePanel.from_genes`,
-   `HeatmapPanel.from_matrix`). It puts them on a
+   into a `PlotConfig`, which holds the cross-model rules, and share
+   `_render_regional`. In `_prepare_associations`, `AssociationSource.select`
+   filters each frame once and projects caller columns onto panel roles.
+   After optional liftover, `AssociationSource.prepare` returns an
+   `AssociationInput` containing the surviving rows and lead. The heatmap,
+   labels, hover data and LD calculation use that same selection.
+   The plotter prepares all optional panels before PLINK runs. A single
+   overlapping SNP leaves no pair to draw, so the heatmap is omitted before
+   allocating axes. `_association_panels` adds reference LD by SNP ID and
+   builds each `AssociationPanel`. The plotter puts the panels on a
    `FigurePlan` for `render_figure`, which creates the figure, calls each
    panel's `draw` method on its axis, labels and formats the shared
    megabase x axis, and finalizes the layout
@@ -281,8 +283,10 @@ stages:
    against those names before any frame is laid out, so the genome-wide
    families guard the boundary the way `plot()` does. The rows that survive
    p-value filtering are then checked against `genomewide_coordinate_spec`.
-   The cumulative x axis requires a chromosome and a numeric position of
-   at least 1. Both checks and the p-value filter run on the
+   `absolute_positions` checks for whole bases. One grouped minimum, maximum,
+   sum and count per chromosome give the extents and point-weighted tick
+   centres across frames. The layout checks that cumulative coordinates
+   fit the exact integer range of the plotting axes. These checks and the p-value filter run on the
    caller's column names, so their errors name them; the frame is projected
    onto the canonical columns only afterwards. `ManhattanPlotter`
    builds `ManhattanPanelSpec` values directly from the `PreparedManhattan`
@@ -304,6 +308,16 @@ stages:
    their respective figure objects. Callers export with the figure's own
    methods (`fig.savefig()`, `fig.write_html()`, `bokeh.io.save()`); the
    backend contract carries drawing primitives only.
+
+### Grid and drawing order
+
+`FigurePlan` requires complete rows, one positive finite ratio per row or
+column when supplied, and one backend axis per panel. The renderer checks
+the axis count before drawing in row-major order. Within a panel, submit
+background glyphs first and foreground glyphs last. Plotly and Bokeh follow
+call order for glyphs in a layer. Matplotlib also honours `zorder`, which
+is advisory across backends. Plotly derives legend names from the figure's
+explicit layout keys without serialising traces.
 
 ## Key Abstractions
 

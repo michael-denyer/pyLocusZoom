@@ -6,7 +6,7 @@ import pytest
 
 from pylocuszoom._data import prepare_pvalue_data
 from pylocuszoom._figure import FigurePlan, render_figure
-from pylocuszoom.config import ColumnConfig, DisplayConfig, RegionConfig
+from pylocuszoom.config import DisplayConfig, LDConfig, RegionConfig
 from pylocuszoom.panels import (
     AssociationInput,
     AssociationPanel,
@@ -30,29 +30,26 @@ def _gwas():
     )
 
 
-def _association_input(*, data=None, ld_col=None, rs_col="rs", label=None):
+def _association_input(*, data=None, label=None):
     return AssociationInput(
         data=prepare_pvalue_data(_gwas(), "p_value", "regional")
         if data is None
         else data,
-        columns=ColumnConfig(),
-        rs_col=rs_col,
-        ld_col=ld_col,
-        ld_reference_file=None,
+        ld=LDConfig(lead_pos=1_500_000),
         lead_index=1,
         label=label,
     )
 
 
 def _association(*, is_top=False, **kwargs):
-    return AssociationPanel.from_input(
+    return AssociationPanel(
         _association_input(**kwargs),
         region=REGION,
         display=DisplayConfig(snp_labels=False),
-        threshold=5e-8,
+        genomewide_threshold=5e-8,
         height=4.0,
         recomb_df=None,
-        is_top=is_top,
+        add_ld_legend=is_top,
     )
 
 
@@ -79,9 +76,7 @@ def test_association_panel_label_and_ld_legend():
     data = prepare_pvalue_data(_gwas(), "p_value", "regional").assign(
         R2=[1.0, 0.5, 0.1]
     )
-    names = _names(
-        _render(_association(data=data, ld_col="R2", label="A", is_top=True))
-    )
+    names = _names(_render(_association(data=data, label="A", is_top=True)))
 
     assert "add_panel_label" in names
     assert "add_legend" in names
@@ -197,7 +192,7 @@ def test_heatmap_panel_from_matrix_raises_without_overlap():
 
 def test_heatmap_panel_from_matrix_raises_without_snp_id_column():
     ids = ["rs1", "rs2"]
-    source = _association_input(rs_col=None)
+    source = _association_input(data=_gwas().drop(columns="rs"))
 
     with pytest.raises(ValueError, match="not in GWAS data"):
         HeatmapPanel.from_matrix(

@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from pylocuszoom import ValidationError
 from pylocuszoom._figure import FigurePlan, RegionHighlight, render_figure
 from pylocuszoom.backends import BUILTIN_BACKENDS, get_backend
 from tests.test_rendering_contract import RecordingBackend
@@ -135,8 +136,44 @@ def test_no_title_means_no_suptitle_call():
 
 
 def test_empty_plan_is_rejected():
-    with pytest.raises(ValueError, match="at least one panel"):
+    with pytest.raises(ValidationError, match="at least one panel"):
         render_figure(RecordingBackend(), FigurePlan(panels=[], figsize=(1, 1)))
+
+
+@pytest.mark.parametrize(
+    "options,problem",
+    [
+        ({"n_cols": 0}, "n_cols"),
+        ({"n_cols": -1}, "n_cols"),
+        ({"n_cols": 2}, "complete rows"),
+        ({"height_ratios": []}, "height_ratios"),
+        ({"n_cols": 3, "height_ratios": [1, 1, 1]}, "height_ratios"),
+        ({"n_cols": 3, "width_ratios": [1]}, "width_ratios"),
+        ({"height_ratios": [1, 0, 1]}, "height_ratios"),
+        ({"height_ratios": [1, True, 1]}, "height_ratios"),
+        ({"width_ratios": [float("inf")]}, "width_ratios"),
+    ],
+)
+def test_invalid_grid_is_rejected_before_figure_creation(options, problem):
+    backend = RecordingBackend()
+    with pytest.raises(ValidationError, match=problem):
+        plan = FigurePlan(
+            panels=[_Panel() for _ in range(3)], figsize=(8, 6), **options
+        )
+        render_figure(backend, plan)
+    assert backend.calls == []
+
+
+@pytest.mark.parametrize("n_axes", [1, 3])
+def test_wrong_axis_count_stops_before_drawing_the_first_panel(n_axes):
+    class WrongAxisCount(RecordingBackend):
+        def create_figure(self, **kwargs):
+            return object(), [object() for _ in range(n_axes)]
+
+    panels = [_Panel(), _Panel()]
+    with pytest.raises(ValidationError, match=rf"{n_axes} axes.*2 panels"):
+        render_figure(WrongAxisCount(), FigurePlan(panels=panels, figsize=(8, 6)))
+    assert all(not panel.drawn_on for panel in panels)
 
 
 def test_figure_level_calls_follow_the_draw_in_a_fixed_order():

@@ -5,6 +5,9 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
+import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
@@ -30,6 +33,19 @@ from pylocuszoom.colors import (
 )
 
 HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+
+
+@pytest.mark.parametrize("value", [-0.1, 1.4, np.inf, -np.inf, 0.5j, True, "bad"])
+@pytest.mark.parametrize("lookup", [get_ld_bin, get_ld_color])
+def test_invalid_r_squared_cannot_impersonate_a_valid_colour_bin(value, lookup):
+    with pytest.raises(pylocuszoom.ValidationError, match="R²"):
+        lookup(value)
+
+
+@pytest.mark.parametrize("value", [np.float32("nan"), pd.NA])
+def test_missing_r_squared_retains_missing_colour(value):
+    assert get_ld_bin(value) == LD_NA_LABEL
+    assert get_ld_color(value) == LD_NA_COLOR
 
 
 class TestGetLdColor:

@@ -426,39 +426,25 @@ class TestLDHeatmapIntegration:
 
     # Edge case tests
 
-    def test_ld_heatmap_single_snp_in_region(self, ld_heatmap_gwas_df):
-        """Skip the heatmap, and its colorbar, when one SNP survives filtering."""
-        ld_matrix = pd.DataFrame(
-            np.array(
-                [
-                    [1.0, 0.9, 0.7, 0.4, 0.2],
-                    [0.9, 1.0, 0.8, 0.5, 0.3],
-                    [0.7, 0.8, 1.0, 0.6, 0.4],
-                    [0.4, 0.5, 0.6, 1.0, 0.7],
-                    [0.2, 0.3, 0.4, 0.7, 1.0],
-                ]
-            ),
-            index=["rs1", "rs2", "rs3", "rs4", "rs5"],
-            columns=["rs1", "rs2", "rs3", "rs4", "rs5"],
-        )
-        snp_ids = ["rs1", "rs2", "rs3", "rs4", "rs5"]
-
-        plotter = LocusZoomPlotter(species=None)
-
-        fig = plotter.plot(
-            ld_heatmap_gwas_df,
-            chrom=1,
-            start=999999,
-            end=1000001,
-            display=DisplayConfig(show_recombination=False),
-            panels=PanelInputs(
-                ld_heatmap=LDHeatmapInput(matrix=ld_matrix, snp_ids=snp_ids)
-            ),
-        )
-
-        association, heatmap = fig.get_axes()
-        assert association.collections, "the association panel still renders"
-        assert len(heatmap.collections) == 0
+    @pytest.mark.parametrize("backend_name", BUILTIN_BACKENDS)
+    def test_ld_heatmap_single_snp_in_region(self, ld_heatmap_gwas_df, backend_name):
+        """A single surviving SNP has no pairs and needs no heatmap axis."""
+        ids = ["rs1", "rs2"]
+        matrix = pd.DataFrame([[1, 0.9], [0.9, 1]], index=ids, columns=ids)
+        with pytest.warns(UserWarning, match="heatmap.*one SNP") as warnings:
+            fig = LocusZoomPlotter(species=None, backend=backend_name).plot(
+                ld_heatmap_gwas_df,
+                chrom=1,
+                start=999999,
+                end=1000001,
+                display=DisplayConfig(show_recombination=False, snp_labels=False),
+                panels=PanelInputs(
+                    ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=ids)
+                ),
+            )
+        assert len(warnings) == 1
+        assert PROBES[backend_name].panel_count(fig) == 1
+        assert set(PROBES[backend_name].marker_x(fig)) == {1000000}
 
     def test_ld_heatmap_lead_snp_not_in_heatmap(
         self, ld_heatmap_gwas_df, sample_ld_heatmap_data

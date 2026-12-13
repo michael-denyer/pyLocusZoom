@@ -14,8 +14,9 @@ from typing import Optional, Union
 
 import pandas as pd
 
+from .._data import absolute_positions
 from ..exceptions import LoaderValidationError
-from ..schemas import EQTL_LOAD
+from ..schemas import EQTL_LOAD, MATRIXEQTL_LOAD
 from ._engine import LoaderSpec, _load_tabular
 
 
@@ -32,7 +33,9 @@ def _gtex_coordinates(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFram
                 "GTEx variant_id must encode chromosome_position_ref_alt_build"
             )
         df["chr"] = coordinates[0]
-        df["pos"] = coordinates[1].astype(int)
+        df["pos"] = absolute_positions(
+            coordinates[1], "variant_id", error_class=LoaderValidationError
+        )
     elif "pos" not in df.columns and "POS" in df.columns:
         df = df.rename(columns={"POS": "pos"})
     return df
@@ -108,9 +111,7 @@ _MATRIXEQTL_SPEC = LoaderSpec(
         "t-stat": "t_stat",
     },
     gene_filter="exact",
-    schema=EQTL_LOAD,
-    # MatrixEQTL carries no position; callers merge a SNP annotation to add it.
-    schema_requires=("pos",),
+    schema=MATRIXEQTL_LOAD,
 )
 
 

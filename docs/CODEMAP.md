@@ -239,9 +239,9 @@ Data transformation between validated input and backend-ready primitives.
 | 3h | ensembl_source, fetch_overlap_frames | Ensembl REST client | [ensembl.py](../src/pylocuszoom/ensembl.py) |
 | 3h | ucsc_source, fetch_track_frames | UCSC track client, used for CanFam3.1, CanFam4 and FelCat9 | [ucsc.py](../src/pylocuszoom/ucsc.py) |
 | 3h | gene cache | Atomic gene/exon archive cache shared by both gene sources | [_gene_cache.py](../src/pylocuszoom/_gene_cache.py) |
-| 3j | AssociationInput | Validates a caller's GWAS frame, selects the region's rows and resolves the lead (`prepare`) | [panels/association.py](../src/pylocuszoom/panels/association.py) |
+| 3j | AssociationSource, AssociationInput | Select each region once, retain row identity through liftover and resolve the lead after p-value filtering | [panels/association.py](../src/pylocuszoom/panels/association.py) |
 | 3j | enrich_with_ld | Calls PLINK for lead-SNP R² and assigns values by SNP ID while preserving selected rows | [_ld_enrichment.py](../src/pylocuszoom/_ld_enrichment.py) |
-| 3j | prepare_pvalue_data, absolute_positions | P-value filtering and transformation, and one-based coordinate checks for colocalization joins | [_data.py](../src/pylocuszoom/_data.py) |
+| 3j | prepare_pvalue_data, absolute_positions, validate_threshold | P-value classification, one-based coordinate checks and significance line validation | [_data.py](../src/pylocuszoom/_data.py) |
 | 3j | prepare_eqtl_for_plotting | eQTL panel prep | [eqtl.py](../src/pylocuszoom/eqtl.py) |
 | 3j | calculate_colocalization_overlap | Significant coordinate overlap on chromosome and absolute position | [eqtl.py](../src/pylocuszoom/eqtl.py) |
 | 3j | prepare_ld_matrix | Shared square-matrix and SNP-id validation for standalone and regional LD heatmaps | [_ld_matrix.py](../src/pylocuszoom/_ld_matrix.py) |
@@ -362,7 +362,7 @@ sequenceDiagram
         participant V as validation.check [2a]
     end
     box rgb(46, 125, 50) Core
-        participant A as AssociationInput [3j]
+        participant A as AssociationSource [3j]
         participant E as enrich_with_ld [3j]
         participant L as calculate_ld [3a]
         participant R as render_figure [3i]
@@ -376,19 +376,22 @@ sequenceDiagram
     U->>P: plot(gwas_df, chrom, start, end, columns, display, ld, panels)
     P->>C: compose the config values
     C-->>P: PlotConfig
-    P->>A: AssociationInput.prepare(gwas_df, region, columns, ld)
+    P->>A: AssociationSource.select(gwas_df, region, columns, ld, label)
     A->>V: check(gwas_df, gwas_plot_spec)
     V-->>A: OK
-    A-->>P: selected rows and resolved lead
+    A-->>P: selected rows with stable keys
+    P->>A: prepare after optional liftover
+    A-->>P: AssociationInput with surviving lead
+    P->>G: prepare optional panels
 
     opt LD from a PLINK fileset
-        P->>E: enrich_with_ld(rows, lead)
+        P->>E: enrich_with_ld(source, region)
         E->>L: calculate_ld(lead_snp)
         L-->>E: R² DataFrame
         E-->>P: rows with R2 assigned by SNP id
     end
 
-    P->>G: AssociationPanel.from_input(), GenePanel.from_genes(), ...
+    P->>G: AssociationPanel(source, ...)
     G-->>P: panel values
     P->>R: render_figure(backend, FigurePlan)
     R->>B: create_figure()

@@ -9,14 +9,19 @@ appears. A theme change is an edit here rather than a grep across the package.
 """
 
 import math
+from numbers import Real
 from typing import List, NamedTuple, Optional, Sequence, TypeVar
+
+import pandas as pd
+
+from .exceptions import ValidationError
 
 _Bin = TypeVar("_Bin")
 
 
 def _is_missing(value: Optional[float]) -> bool:
     """Check if value is None or NaN."""
-    return value is None or (isinstance(value, float) and math.isnan(value))
+    return pd.api.types.is_scalar(value) and pd.isna(value)
 
 
 def _cyclic_color(colors: List[str], idx: int) -> str:
@@ -167,6 +172,8 @@ def _find_ld_bin(r2: float) -> LDBin:
     Returns:
         Matching LDBin.
     """
+    if isinstance(r2, bool) or not isinstance(r2, Real) or not 0 <= r2 <= 1:
+        raise ValidationError(f"LD R² must be a real number in [0, 1], got {r2!r}")
     return _first_at_or_above(r2, LD_BINS, "threshold")
 
 

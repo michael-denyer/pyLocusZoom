@@ -11,11 +11,71 @@ import pytest
 
 from pylocuszoom.exceptions import LoaderValidationError
 from pylocuszoom.loaders import (
+    load_eqtl_catalogue,
     load_gwas,
+    load_matrixeqtl,
     load_plink_assoc,
+    load_regenie,
     load_susie,
 )
 from pylocuszoom.loaders.gwas import _detect_format
+
+
+@pytest.mark.parametrize(
+    "loader,source,options,columns",
+    [
+        (load_plink_assoc, "CHR BP P SNP rs\n1 10 .1 a b\n", {}, ("SNP", "rs")),
+        (
+            load_susie,
+            "pos\tPIP\tcs\n10\t.1\tbad\n",
+            {"cs_col": "pip"},
+            ("cs", "PIP", "pip"),
+        ),
+        (
+            load_eqtl_catalogue,
+            "gene_id\tgene\tposition\tpvalue\nA\tB\t1\t.1\n",
+            {"gene": "missing"},
+            ("gene_id", "gene"),
+        ),
+        (
+            load_matrixeqtl,
+            "gene\tp-value\tpvalue\nA\t.1\t.2\n",
+            {},
+            ("p-value", "pvalue", "p_value"),
+        ),
+        (load_regenie, "GENPOS LOG10P p_value\n10 2 .1\n", {}, ("LOG10P", "p_value")),
+    ],
+)
+def test_loader_rejects_competing_output_names_before_transform_or_filter(
+    loader, source, options, columns
+):
+    with pytest.raises(LoaderValidationError) as exc:
+        loader(io.StringIO(source), **options)
+    assert all(column in str(exc.value) for column in columns)
+
+
+@pytest.mark.parametrize("value", ["wrong", "inf", "-1", "NA", "True"])
+def test_regenie_bad_log_score_names_source(value):
+    with pytest.raises(LoaderValidationError, match="LOG10P"):
+        load_regenie(io.StringIO(f"CHROM GENPOS ID LOG10P\n1 100 a {value}\n"))
+
+
+@pytest.mark.parametrize(
+    "value", ["100.75", "inf", "True", "NA", "9223372036854775808"]
+)
+@pytest.mark.parametrize(
+    "loader,source",
+    [
+        (load_plink_assoc, "CHR BP P SNP\n1 {} .1 a\n"),
+        (load_matrixeqtl, "gene\tpos\tp-value\nA\t{}\t.1\n"),
+        (load_susie, "pos\tPIP\n{}\t.5\n"),
+    ],
+)
+def test_loader_checks_whole_absolute_positions_even_when_optional(
+    loader, source, value
+):
+    with pytest.raises(LoaderValidationError, match="pos"):
+        loader(io.StringIO(source.format(value)))
 
 
 class TestAutoFormatDetection:

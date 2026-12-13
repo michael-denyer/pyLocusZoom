@@ -1,6 +1,6 @@
 """Rewrite plot calls from flat keywords to the config models.
 
-Rewrites every ``plot`` and ``plot_stacked`` call whose keywords include
+Rewrites known pyLocusZoom ``plot`` and ``plot_stacked`` calls whose keywords include
 ``chrom`` so that each option is passed inside the model that declares it,
 every Manhattan and Miami call so that the column names and chromosome
 order are passed as a ``GenomeWideConfig``, and every ``plot_coloc`` call so
@@ -16,18 +16,32 @@ Usage:
     uv run --with libcst python scripts/migrate_to_config_models.py PATH...
 
 A ``.ipynb`` path is rewritten cell by cell without re-executing it, and a
-``.md`` path has each ``python`` fenced block rewritten in place.
+``.md`` path has each ``python`` fenced block rewritten in place. Unresolved
+receivers are reported and skipped. A conflicting destination aborts the
+entire batch before any file is replaced.
 """
 
+import ast
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+from contextlib import ExitStack
 from pathlib import Path
 
 import libcst as cst
+from libcst.helpers import get_full_name_for_node
+from libcst.metadata import (
+    MetadataWrapper,
+    PositionProvider,
+    QualifiedNameProvider,
+    QualifiedNameSource,
+    ScopeProvider,
+)
 
 GROUPS = {
-    "columns": ("ColumnConfig", ("pos_col", "p_col", "rs_col")),
+    "columns": ("ColumnConfig", ("chrom_col", "pos_col", "p_col", "rs_col")),
     "display": (
         "DisplayConfig",
         ("snp_labels", "label_top_n", "show_recombination", "auto_genes", "figsize"),
@@ -71,11 +85,6 @@ PANEL_INPUTS = {
         },
     ),
 }
-_PANEL_OWNER = {
-    old: (field, new)
-    for field, (_, renames) in PANEL_INPUTS.items()
-    for old, new in renames.items()
-}
 GENOMEWIDE = ("chrom_col", "pos_col", "p_col", "custom_chrom_order")
 GENOMEWIDE_METHODS = {
     "plot_manhattan",
@@ -86,6 +95,7 @@ GENOMEWIDE_METHODS = {
     "plot_miami",
 }
 COLOC = (
+    "chrom_col",
     "pos_col",
     "gwas_p_col",
     "eqtl_p_col",
@@ -114,67 +124,129 @@ def _nested(name: str, model: str, args: list) -> cst.Arg:
     )
 
 
-class Rewriter(cst.CSTTransformer):
-    def __init__(self) -> None:
-        self.needed: set = set()
+def _owners(groups: dict) -> dict:
+    """Index old keyword names by destination, model and inner keyword."""
+    return {
+        old: (field, model, keys[old] if isinstance(keys, dict) else old)
+        for field, (model, keys) in groups.items()
+        for old in keys
+    }
 
-    def leave_Call(self, original: cst.Call, updated: cst.Call) -> cst.Call:
-        func = updated.func
-        name = func.value if isinstance(func, cst.Name) else None
-        if isinstance(func, cst.Attribute):
-            name = func.attr.value
-        if name == "PanelInputs":
-            return self._nest_panels(updated)
-        if not isinstance(func, cst.Attribute):
-            return updated
-        method = func.attr.value
-        if method in ("plot", "plot_stacked") and "chrom" in _keywords(updated):
-            return self._regroup(updated, GROUPS)
-        if method in GENOMEWIDE_METHODS and _keywords(updated) & set(GENOMEWIDE):
-            return self._regroup(updated, {"config": ("GenomeWideConfig", GENOMEWIDE)})
-        if method == "plot_coloc" and _keywords(updated) & set(COLOC):
-            return self._regroup(updated, {"config": ("ColocConfig", COLOC)})
+
+_REGIONAL = _owners(GROUPS)
+_PANELS = _owners(PANEL_INPUTS)
+_GENOMEWIDE = _owners({"config": ("GenomeWideConfig", GENOMEWIDE)})
+_COLOC = _owners({"config": ("ColocConfig", COLOC)})
+
+
+class Rewriter(cst.CSTTransformer):
+    """Recognize constructors and simple assignments within their lexical scope."""
+
+    METADATA_DEPENDENCIES = (QualifiedNameProvider, PositionProvider)
+
+    def __init__(self, location: str, bindings: dict[str, str]) -> None:
+        self.location = location
+        self.bindings = bindings
+        self.needed: set[str] = set()
+
+    def _name(self, node: cst.CSTNode, *, imported: bool = False) -> str:
+        matches = self.get_metadata(QualifiedNameProvider, node, set())
+        if len(matches) == 1:
+            match = next(iter(matches))
+            if imported and match.source != QualifiedNameSource.IMPORT:
+                return ""
+            return match.name
+        if matches:
+            return ""
+        # A previous notebook cell can supply a name missing in this cell.
+        name = get_full_name_for_node(node) or ""
+        root, dot, tail = name.partition(".")
+        return self.bindings.get(root, "") + dot + tail
+
+    def _constructor(self, node: cst.CSTNode) -> str:
+        if isinstance(node, cst.Call):
+            return self._name(node.func, imported=True)
+        if isinstance(node, cst.Name) and not self.get_metadata(
+            QualifiedNameProvider, node, set()
+        ):
+            return self.bindings.get(node.value, "")
+        return self.bindings.get(self._name(node), "")
+
+    def leave_Assign(self, original: cst.Assign, updated: cst.Assign) -> cst.Assign:
+        for assignment in original.targets:
+            if isinstance(assignment.target, cst.Name):
+                name = self._name(assignment.target)
+                if name:
+                    self.bindings[name] = self._constructor(original.value)
         return updated
 
-    def _regroup(self, call: cst.Call, groups: dict) -> cst.Call:
-        owner = {k: name for name, (_, keys) in groups.items() for k in keys}
-        kept, moved = [], {name: [] for name in groups}
-        for arg in call.args:
-            key = arg.keyword.value if arg.keyword is not None else None
-            if key in owner:
-                moved[owner[key]].append(arg)
+    def leave_Call(self, original: cst.Call, updated: cst.Call) -> cst.Call:
+        func = original.func
+        if not isinstance(func, (cst.Name, cst.Attribute)):
+            return updated
+        qualified = self._name(func, imported=True)
+        name = func.value if isinstance(func, cst.Name) else func.attr.value
+        if qualified == "pylocuszoom.PanelInputs" or name == "PanelInputs":
+            owners, known = _PANELS, qualified == "pylocuszoom.PanelInputs"
+        elif isinstance(func, cst.Attribute):
+            receiver = self._constructor(func.value)
+            if name in ("plot", "plot_stacked") and "chrom" in _keywords(updated):
+                owners, known = _REGIONAL, receiver == "pylocuszoom.LocusZoomPlotter"
+            elif name in GENOMEWIDE_METHODS:
+                model = "MiamiPlotter" if name == "plot_miami" else "ManhattanPlotter"
+                owners, known = _GENOMEWIDE, receiver == f"pylocuszoom.{model}"
+            elif name == "plot_coloc":
+                owners, known = _COLOC, receiver == "pylocuszoom.ColocPlotter"
             else:
-                kept.append(arg)
-        if not any(moved.values()):
-            return call
-        for name, (model, _) in groups.items():
-            if moved[name]:
-                self.needed.add(model)
-                nested = _nested(name, model, moved[name])
-                if model == "PanelInputs":
-                    nested = nested.with_changes(value=self._nest_panels(nested.value))
-                kept.append(nested)
-        kept = [a.with_changes(comma=cst.MaybeSentinel.DEFAULT) for a in kept]
-        return call.with_changes(args=kept)
+                return updated
+        else:
+            return updated
+        if not _keywords(updated).intersection(owners):
+            return updated
+        start = self.get_metadata(PositionProvider, original).start
+        location = f"{self.location}:{start.line}:{start.column + 1}"
+        return self._regroup(
+            updated, owners, location, unresolved=None if known else name
+        )
 
-    def _nest_panels(self, call: cst.Call) -> cst.Call:
-        """Move a PanelInputs call's flat panel fields into their nested models."""
-        kept, moved = [], {field: [] for field in PANEL_INPUTS}
+    def _regroup(
+        self,
+        call: cst.Call,
+        owners: dict,
+        location: str,
+        *,
+        unresolved: str | None = None,
+    ) -> cst.Call:
+        kept = []
+        moved: dict[tuple[str, str], list[cst.Arg]] = {}
+        present = _keywords(call)
         for arg in call.args:
             key = arg.keyword.value if arg.keyword is not None else None
-            if key in _PANEL_OWNER:
-                field, new = _PANEL_OWNER[key]
-                moved[field].append(arg.with_changes(keyword=cst.Name(new)))
-            else:
+            if key not in owners:
                 kept.append(arg)
-        if not any(moved.values()):
+                continue
+            field, model, inner = owners[key]
+            if field in present:
+                raise ValueError(
+                    f"{location}: {key} conflicts with existing {field}= argument"
+                )
+            moved.setdefault((field, model), []).append(
+                arg.with_changes(keyword=cst.Name(inner))
+            )
+        if unresolved is not None:
+            print(f"{location}: skipped unresolved {unresolved} call", file=sys.stderr)
             return call
-        for field, (model, _) in PANEL_INPUTS.items():
-            if moved[field]:
-                self.needed.add(model)
-                kept.append(_nested(field, model, moved[field]))
-        kept = [a.with_changes(comma=cst.MaybeSentinel.DEFAULT) for a in kept]
-        return call.with_changes(args=kept)
+        for (field, model), args in moved.items():
+            self.needed.add(model)
+            nested = _nested(field, model, args)
+            if model == "PanelInputs":
+                nested = nested.with_changes(
+                    value=self._regroup(nested.value, _PANELS, location)
+                )
+            kept.append(nested)
+        return call.with_changes(
+            args=[a.with_changes(comma=cst.MaybeSentinel.DEFAULT) for a in kept]
+        )
 
 
 def _import_preamble_end(module: cst.Module) -> tuple[int, int]:
@@ -235,52 +307,60 @@ def _add_import(module: cst.Module, names: set) -> cst.Module:
     return module.with_changes(body=body)
 
 
-def rewrite_source(source: str) -> tuple:
-    module = cst.parse_module(source)
-    rewriter = Rewriter()
-    module = module.visit(rewriter)
-    return module, rewriter.needed
+def _rewrite_unit(
+    source: str,
+    location: str,
+    bindings: dict[str, str],
+    *,
+    block: bool = False,
+    notebook: bool = False,
+) -> str:
+    """Plan one complete Python unit and verify its final, importable syntax."""
+    try:
+        wrapper = MetadataWrapper(cst.parse_module(source))
+    except cst.ParserSyntaxError as exc:
+        if block or notebook:
+            # A notebook magic or incomplete documentation snippet is opaque.
+            return source
+        raise ValueError(f"{location}: {exc}") from exc
+    rewriter = Rewriter(location, bindings)
+    module = wrapper.visit(rewriter)
+    if notebook:
+        scope = wrapper.resolve(ScopeProvider)[wrapper.module]
+        for assignment in scope.assignments:
+            if isinstance(assignment, cst.metadata.ImportAssignment):
+                name = assignment.name
+                matches = assignment.get_qualified_names_for(name)
+                bindings[name] = next(iter(matches)).name if len(matches) == 1 else ""
+    if not rewriter.needed:
+        return source
+    result = _add_import(module, rewriter.needed).code
+    if block:
+        result = _format(result)
+    flags = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT if notebook else 0
+    compile(result, location, "exec", flags=flags, dont_inherit=True)
+    return result
 
 
-def rewrite_py(path: Path) -> None:
-    module, needed = rewrite_source(path.read_text())
-    if needed:
-        module = _add_import(module, needed)
-        path.write_text(module.code)
-        print(f"rewrote {path}: {', '.join(sorted(needed))}")
-
-
-def rewrite_notebook(path: Path) -> None:
+def _notebook(source: str, path: Path) -> str:
     import nbformat
 
-    nb = nbformat.read(path, as_version=4)
-    needed: set = set()
-    import_cell = None
-    first_rewritten = None
-    for cell in nb.cells:
-        if cell.cell_type != "code":
-            continue
-        try:
-            module, cell_needed = rewrite_source(cell.source)
-        except cst.ParserSyntaxError:
-            continue
-        if (
-            first_rewritten is None
-            and import_cell is None
-            and _leading_pylocuszoom_imports(module, *_import_preamble_end(module))
-        ):
-            import_cell = (cell, module)
-        if cell_needed:
-            if first_rewritten is None:
-                first_rewritten = (cell, module)
-            cell.source = module.code.rstrip("\n")
-            needed |= cell_needed
-    if first_rewritten is None:
-        return
-    cell, module = import_cell or first_rewritten
-    cell.source = _add_import(module, needed).code.rstrip("\n")
-    nbformat.write(nb, path)
-    print(f"rewrote {path}: {', '.join(sorted(needed))}")
+    nb = nbformat.reads(source, as_version=nbformat.NO_CONVERT)
+    nbformat.validate(nb, version=4)
+    changed = False
+    bindings: dict[str, str] = {}
+    for index, cell in enumerate(nb.cells, 1):
+        if cell.cell_type == "code":
+            result = _rewrite_unit(
+                cell.source, f"{path} cell {index}", bindings, notebook=True
+            )
+            if cell.source != result:
+                cell.source = result
+                changed = True
+    if not changed:
+        return source
+    nbformat.validate(nb, version=4)
+    return nbformat.writes(nb, version=nbformat.NO_CONVERT)
 
 
 def _format(source: str) -> str:
@@ -310,33 +390,63 @@ def _format(source: str) -> str:
     ).stdout
 
 
-def rewrite_markdown(path: Path) -> None:
-    text = path.read_text()
-    needed: set = set()
-
+def _markdown(source: str, path: Path) -> str:
     def rewrite_block(match: re.Match) -> str:
-        source = match.group(1)
-        try:
-            module, block_needed = rewrite_source(source)
-        except cst.ParserSyntaxError:
-            return match.group(0)
-        if not block_needed:
-            return match.group(0)
-        needed.update(block_needed)
-        return "```python\n" + _format(_add_import(module, block_needed).code) + "```"
+        code = match.group(1)
+        line = source.count("\n", 0, match.start()) + 2
+        rewritten = _rewrite_unit(code, f"{path} block at line {line}", {}, block=True)
+        return "```python\n" + rewritten + "```"
 
-    rewritten = re.sub(r"```python\n(.*?)```", rewrite_block, text, flags=re.S)
-    if needed:
-        path.write_text(rewritten)
-        print(f"rewrote {path}: {', '.join(sorted(needed))}")
+    return re.sub(r"```python\n(.*?)```", rewrite_block, source, flags=re.S)
+
+
+def _plan(path: Path) -> str | None:
+    source = path.read_bytes().decode("utf-8")
+    if path.suffix == ".ipynb":
+        result = _notebook(source, path)
+    elif path.suffix == ".md":
+        result = _markdown(source, path)
+    else:
+        result = _rewrite_unit(source, str(path), {})
+    return result if result != source else None
+
+
+def migrate(paths: list[Path]) -> None:
+    """Plan every change before staging, then replace each file atomically."""
+    plans = {path: _plan(path) for path in dict.fromkeys(paths)}
+    staged = {}
+    with ExitStack() as cleanup:
+        for path, result in plans.items():
+            if result is None:
+                continue
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                temp = Path(stream.name)
+                cleanup.callback(temp.unlink, missing_ok=True)
+                stream.write(result.encode("utf-8"))
+            shutil.copymode(path, temp)
+            staged[path] = temp
+        for path, temp in staged.items():
+            try:
+                temp.replace(path)
+            except OSError as exc:
+                raise OSError(f"Could not replace {path}: {exc}") from exc
+            print(f"rewrote {path}")
+
+
+def rewrite_py(path: Path) -> None:
+    migrate([path])
+
+
+def rewrite_notebook(path: Path) -> None:
+    migrate([path])
+
+
+def rewrite_markdown(path: Path) -> None:
+    migrate([path])
 
 
 if __name__ == "__main__":
-    for arg in sys.argv[1:]:
-        path = Path(arg)
-        if path.suffix == ".ipynb":
-            rewrite_notebook(path)
-        elif path.suffix == ".md":
-            rewrite_markdown(path)
-        else:
-            rewrite_py(path)
+    try:
+        migrate([Path(arg) for arg in sys.argv[1:]])
+    except (OSError, SyntaxError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

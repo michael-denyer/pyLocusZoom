@@ -1,59 +1,52 @@
 """LD enrichment for regional association plots."""
 
+from dataclasses import replace
 from typing import Optional
 
-import pandas as pd
-
+from .config import RegionConfig
 from .exceptions import LDUnavailableError
 from .ld import calculate_ld
 from .logging import logger
+from .panels.association import AssociationInput
 from .species import Species
-from .utils import _unused_column_name
 
 
 def enrich_with_ld(
-    df: pd.DataFrame,
+    source: AssociationInput,
+    region: RegionConfig,
     *,
-    reference_file: Optional[str],
-    lead_index: Optional[int],
-    ld_col: Optional[str],
-    rs_col: Optional[str],
-    start: int,
-    end: int,
     plink_path: Optional[str],
     species: Optional[Species],
-    protected_columns: tuple[Optional[str], ...] = (),
-) -> tuple[pd.DataFrame, Optional[str]]:
-    """Assign LD values by SNP ID without changing the selected rows or their index.
+) -> AssociationInput:
+    """Map reference LD by SNP ID, leaving row keys and caller data intact.
 
-    ``lead_index`` identifies a row already selected at the regional boundary.
-    The helper never infers a variant ID from a potentially ambiguous position.
-    The regional boundary has already required ``rs_col`` whenever
-    ``reference_file`` is set. The computed values replace any existing
-    ``R2`` column unless ``protected_columns`` names it in another role.
+    A reference and precomputed LD are mutually exclusive at config intake.
+    A requested reference needs a surviving lead. Only the plotter decides
+    whether to draw without LD when it is unavailable.
 
     Raises:
-        LDUnavailableError: If PLINK's output names a variant id twice.
+        LDUnavailableError: If no lead row survives or PLINK returns duplicate IDs.
         EmptyLDOutputError: If PLINK finds no LD pairs for the lead.
         PlinkError: If PLINK is missing or fails.
     """
-    if not reference_file or lead_index is None or ld_col is not None:
-        return df, ld_col
+    reference = source.ld.ld_reference_file
+    if reference is None:
+        return source
+    if source.lead_index is None:
+        raise LDUnavailableError(
+            f"No plottable lead SNP at position {source.ld.lead_pos}"
+        )
 
-    lead_snp_id = df.at[lead_index, rs_col]
+    lead_snp_id = source.lead_snp_id
     logger.debug(f"Calculating LD for lead SNP {lead_snp_id}")
     ld_df = calculate_ld(
-        bfile_path=reference_file,
+        bfile_path=reference,
         lead_snp=lead_snp_id,
-        window_kb=max((end - start) // 1000, 500),
+        window_kb=max((region.end - region.start) // 1000, 500),
         plink_path=plink_path,
         species=species,
     )
-
     lookup = ld_df.set_index("SNP")["R2"]
-    if not lookup.index.is_unique:
-        raise LDUnavailableError("PLINK output contains duplicate SNP ids")
-    computed_col = (
-        _unused_column_name(df.columns, "R2") if "R2" in protected_columns else "R2"
+    return replace(
+        source, data=source.data.assign(R2=source.data[source.rs_col].map(lookup))
     )
-    return df.assign(**{computed_col: df[rs_col].map(lookup)}), computed_col

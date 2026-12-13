@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - LD heatmaps check that supplied SNP IDs are unique and agree with labelled matrix axes. Reordered columns stay aligned with their SNPs.
 - Gene tracks use parent IDs or a unique compatible gene span to place exons. UCSC transcripts on opposite strands or at disjoint loci stay separate. GTF and reference annotations retain parent IDs, and the annotation cache preserves text such as `001` and `NA`. Older cache entries are refreshed on demand.
 - Each PLINK calculation uses its own subdirectory under `working_dir` so repeated or concurrent runs cannot reuse another run's files.
+- Regional plots keep each panel's lead, labels and LD colours together through filtering and liftover. A missing reference lead warns once for the affected panel. A single overlapping SNP now skips the regional heatmap without reserving an empty axis.
+- Loaders reject conflicting column names and report invalid REGENIE scores by name. Regional selection, liftover and genome-wide layout check whole base positions before conversion. Recombination maps accept mixed-case chromosome prefixes.
+- Significance and suggestive lines require real probabilities in `(0, 1]`. A p-value with a nonzero imaginary component follows the same invalid-row policy as other invalid values.
+- Genome-wide plots compute shared ticks and extents from chromosome summaries. Incomplete figure grids fail before drawing. Tall Plotly stacks use row-aware spacing and adding a legend no longer serialises the figure.
+- The configuration migration tool reports conflicting keywords before writing any files and skips unrecognised plotters. The gallery supports individual examples and CI compares all generated exports with the checked-in files.
+- SciPy is now an explicit runtime dependency for QQ plots and colocalization.
+- LD colours reject R² outside `[0, 1]` and keep missing values grey.
 
 ## [5.5.0] - 2026-12-12
 

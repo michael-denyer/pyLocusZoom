@@ -45,6 +45,7 @@ dependencies = [
     "matplotlib>=3.5.0",
     "pandas>=1.4.0,<4",
     "numpy>=1.21.0",
+    "scipy",
     "loguru>=0.7.0",
     "pyliftover>=0.4",
     "plotly>=5.15.0", # 5.15+ required for multiple legends (legend2)

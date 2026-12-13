@@ -5,11 +5,11 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from pylocuszoom import GenomeWideConfig
+from pylocuszoom import GenomeWideConfig, GenomeWideStyle
 from pylocuszoom._figure import FigurePlan, render_figure
 from pylocuszoom.backends import BUILTIN_BACKENDS, get_backend
 from pylocuszoom.colors import LEAD_SNP_HIGHLIGHT_COLOR, SECONDARY_HIGHLIGHT_COLOR
-from pylocuszoom.manhattan import prepare_genomewide_frames
+from pylocuszoom.manhattan import prepare_categorical_data, prepare_genomewide_frames
 from pylocuszoom.panels.manhattan import ManhattanPanelSpec
 from pylocuszoom.panels.miami import MiamiRequest, miami_plan
 from pylocuszoom.panels.qq import QQPanelSpec, qq_title
@@ -165,12 +165,48 @@ def test_manhattan_panel_owns_its_policy(prepared_data):
     render_figure(backend, _manhattan_plan(manhattan_df))
 
     names = [name for name, _, _ in backend.calls]
-    assert names[0] == "create_figure"
-    assert "scatter" in names
-    assert "axhline" in names
+    assert names[:5] == ["create_figure", "scatter", "scatter", "axhline", "add_legend"]
     assert names[-1] == "finalize_layout"
     assert "set_title" in names
     assert "set_xticks" in names
+
+
+@pytest.mark.parametrize("categorical", [False, True])
+def test_manhattan_draws_only_present_groups_in_palette_order(categorical):
+    frame = pd.DataFrame(
+        {
+            "chr": ["1", "2", "2", "extraB", "extraA"],
+            "pos": [50, 100, 20, 4, 2],
+            "p_value": [1e-2, 1e-1, 1e-3, 1e-4, 1e-5],
+        },
+        index=pd.Index([8] * 5, name="_cat_str" if categorical else "pos"),
+    )
+    order = ["2", "X", "1"]
+    palette = ["#aa0000", "#bb0000", "#cc0000", "#dd0000", "#ee0000"]
+    if categorical:
+        prepared = prepare_categorical_data(
+            frame, "chr", category_order=order, palette=palette
+        )
+    else:
+        (prepared,) = prepare_genomewide_frames(
+            [frame],
+            GenomeWideConfig(custom_chrom_order=order),
+            species=None,
+            style=GenomeWideStyle(palette=palette),
+        )
+    backend = RecordingBackend()
+    render_figure(backend, _manhattan_plan(prepared))
+    # Genomic points are position-sorted. Categorical points keep input order.
+    assert [
+        (kwargs["colors"], args[2].tolist())
+        for name, args, kwargs in backend.calls
+        if name == "scatter"
+    ] == [
+        (palette[0], [1, 3] if categorical else [3, 1]),
+        (palette[2], [2]),
+        (palette[3], [5]),
+        (palette[4], [4]),
+    ]
 
 
 def test_qq_panel_owns_its_policy(prepared_data):

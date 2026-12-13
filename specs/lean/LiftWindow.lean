@@ -6,27 +6,29 @@ Source: `src/pylocuszoom/_liftover.py`
 * `_liftover.py::liftover_region` (`start`/`end` = min/max of lifted positions,
   `new_kept.min()` / `new_kept.max()`; the lead is lifted on its own by the
   `lead_pos=` argument's `_lift_one` call)
-* `_liftover.py::lift_window` (window arithmetic from `source_pos` to
-  `ends.append(...)`, aggregation `min(starts), max(ends)`)
-* `_liftover.py::_lead_drop` (the two lead checks, run on each frame once the
-  window is final: the stray-lead check `not (source_pos == requested).any() and
-  (lifted_pos == lifted).any()`, then the final-window check
-  `not window[0] <= lifted <= window[1]`)
+* `_liftover.py::lift_window` (the per-panel bounds `left` and `right`,
+  combined by minimum start and maximum end)
+* `_liftover.py::LiftedPanel.in_window` (an empty set of source-lead rows
+  rules out taking another row's target position, then
+  `not start <= target <= end` rules out a lead beyond the shared window)
 * `src/pylocuszoom/utils.py::filter_by_region` (inclusive bounds)
 
-Callers: `src/pylocuszoom/plotter.py::LocusZoomPlotter._lift`, reached from
-`plot()` and `plot_stacked()`. `src/pylocuszoom/config.py::RegionConfig`
-guarantees `1 ≤ start < end`; `config.py::_require_lead_in_region` guarantees
+Both `plot()` and `plot_stacked()` reach
+`src/pylocuszoom/plotter.py::LocusZoomPlotter._prepare_associations`.
+`src/pylocuszoom/panels/association.py::AssociationSource.select` filters
+each frame before lifting. `src/pylocuszoom/config.py::RegionConfig`
+guarantees `1 ≤ start < end`. `config.py::_require_lead_in_region` guarantees
 `start ≤ lead_pos ≤ end`.
 
-Types: Python ints are unbounded, so every position is an `Int`. Positions are
-1-based; the lifter speaks 0-based on both sides. A frame is the list of its
-position column, already restricted to the region's chromosome; the other
-columns do not enter the arithmetic. List order supplies row identity.
-Python assigns unique row keys when the selected frame has repeated index
-labels, so its source-position lookup uses the same surviving rows as the
-model's `(source position, lifted position)` pairs. Choosing a particular
-lead variant among those rows is part of plot preparation, outside this model.
+The model uses `Int` for the arithmetic on validated coordinates. Python
+requires positive, signed 64-bit whole positions on both sides of the
+0-based lifter conversion. Cases below with invalid coordinates illustrate
+the arithmetic before those guards. A frame models positions on one
+chromosome. List order supplies row identity. Python assigns unique local
+row keys on selection, so its source lookup uses the same surviving rows
+as the model's `(source position, lifted position)` pairs. The model treats
+a lead with a drop reason as absent. Choosing a particular lead among
+surviving rows after p-value filtering lies outside this model.
 
 What is proved for every size (no bound): `lift_window_ordered` (a),
 `lift_window_contains` (b), `window_start_margin` / `window_end_margin` (c),
@@ -61,14 +63,14 @@ abbrev Lifter := Int → List (Bool × Int)
 
 /-- `_lift_one` in `_liftover.py`. -/
 def liftOne (lifter : Lifter) (pos : Int) : Outcome × Option Int :=
-  match lifter (pos - 1) with                       -- `convert_coordinate(chrom, int(pos) - 1)`
+  match lifter (pos - 1) with                       -- `convert_coordinate(chrom, pos - 1)`
   | [] => (.unmapped, none)                         -- `not hits`
   | [(same, p)] =>
-    if same then (.lifted, some (p + 1))            -- `int(hits[0][1]) + 1`
+    if same then (.lifted, some (p + 1))            -- `int(target) + 1`
     else (.crossChrom, none)                        -- `hits[0][0] != chrom`
   | _ :: _ :: _ => (.multiMapped, none)             -- `len(hits) > 1`
 
-/-- `filter_by_region` in `utils.py`: `(pos >= start) & (pos <= end)`. -/
+/-- `filter_by_region` uses `positions.between(start, end)`. -/
 def filterByRegion (start end_ : Int) (frame : List Int) : List Int :=
   frame.filter fun p => decide (start ≤ p) && decide (p ≤ end_)
 
@@ -77,27 +79,25 @@ def filterByRegion (start end_ : Int) (frame : List Int) : List Int :=
 def liftoverRegion (lifter : Lifter) (selected : List Int) : List (Int × Int) :=
   selected.filterMap fun p => (liftOne lifter p).2.map fun q => (p, q)
 
-/-- `min` of a non-empty column, head first (`new_kept.min()`, `source_pos.min()`,
-`min(starts)`). -/
+/-- Minimum of a non-empty position column or the panel starts. -/
 def minOf (a : Int) (l : List Int) : Int := l.foldl min a
 
-/-- `max` of a non-empty column, head first (`new_kept.max()`, `source_pos.max()`,
-`max(ends)`). -/
+/-- Maximum of a non-empty position column or the panel ends. -/
 def maxOf (a : Int) (l : List Int) : Int := l.foldl max a
 
-/-- `window_start` in `lift_window`:
-`max(1, lift.start - int(source_pos.min() - start))`. -/
+/-- The left bound in `lift_window` is
+`max(1, result.start - (int(source_pos.min()) - start))`. -/
 def windowStart (start srcMin liftStart : Int) : Int :=
   max 1 (liftStart - (srcMin - start))
 
-/-- The window end `lift_window` appends to `ends`:
-`max(lift.end + int(end - source_pos.max()), window_start + 1)`. -/
+/-- Each panel's right bound in `lift_window` is
+`max(result.end + (end - int(source_pos.max())), left + 1)`. -/
 def windowEnd (end_ srcMax liftEnd ws : Int) : Int :=
   max (liftEnd + (end_ - srcMax)) (ws + 1)
 
 /-- One iteration of the loop in `lift_window`, from the kept rows. `none` is
-the `ValidationError` of `if lift.lifted_df.empty`. `source_pos` is the source
-column of the kept rows; `lift.start` / `lift.end` (set by `liftover_region`)
+the `ValidationError` of `if result.lifted_df.empty`. `source_pos` is the source
+column of the kept rows. `result.start` / `result.end` (set by `liftover_region`)
 are the min / max of their lifted column. -/
 def frameWindow (start end_ : Int) : List (Int × Int) → Option (Int × Int)
   | [] => none
@@ -105,12 +105,11 @@ def frameWindow (start end_ : Int) : List (Int × Int) → Option (Int × Int)
     let ws := windowStart start (minOf p (t.map Prod.fst)) (minOf q (t.map Prod.snd))
     some (ws, windowEnd end_ (maxOf p (t.map Prod.fst)) (maxOf q (t.map Prod.snd)) ws)
 
-/-- Filter, lift and window one frame: the loop body of `lift_window`. -/
+/-- Combine `AssociationSource.select` and one iteration of `lift_window`. -/
 def panelWindow (lifter : Lifter) (start end_ : Int) (frame : List Int) : Option (Int × Int) :=
   frameWindow start end_ (liftoverRegion lifter (filterByRegion start end_ frame))
 
-/-- The `starts` / `ends` lists of `lift_window`; `none` as soon as
-one frame raises. -/
+/-- The per-panel bounds of `lift_window`. One failed lift yields `none`. -/
 def frameWindows (lifter : Lifter) (start end_ : Int) : List (List Int) → Option (List (Int × Int))
   | [] => some []
   | f :: fs =>
@@ -118,9 +117,8 @@ def frameWindows (lifter : Lifter) (start end_ : Int) : List (List Int) → Opti
     | some w, some ws => some (w :: ws)
     | _, _ => none
 
-/-- `lift_window` in `_liftover.py`, returning `(start, end)`:
-`min(starts), max(ends)`. An empty frame list is `none`, since
-`min([])` raises. -/
+/-- `lift_window` combines bounds by taking the lowest start and highest end.
+An empty frame list yields `none`. -/
 def liftWindow (lifter : Lifter) (start end_ : Int) (frames : List (List Int)) : Option (Int × Int) :=
   match frameWindows lifter start end_ frames with
   | some (w :: ws) => some (minOf w.1 (ws.map Prod.fst), maxOf w.2 (ws.map Prod.snd))
@@ -131,7 +129,7 @@ its own `_lift_one` call, whether or not it is a row of the frame. -/
 def liftLead (lifter : Lifter) (lead : Option Int) : Option Int :=
   lead.bind fun p => (liftOne lifter p).2
 
-/-- The lead one frame hands on, after the stray-lead check of `_lead_drop`: the
+/-- The lead one frame hands on, after the stray-lead check of `LiftedPanel.in_window`. The
 lifted lead, dropped when its source position is no kept row of the frame yet
 its lifted position is a kept row's. `kept` is the `(source, lifted)` pairs
 behind `source_pos`. -/
@@ -141,15 +139,13 @@ def frameLead (kept : List (Int × Int)) (lifter : Lifter) (p : Int) : Option In
     if p ∉ kept.map Prod.fst ∧ q ∈ kept.map Prod.snd then none else some q
   | none => none
 
-/-- The final-window check of `_lead_drop`: a lead outside the final window
-is dropped. -/
+/-- `LiftedPanel.in_window` drops a lead outside the final window. -/
 def keepInside (w : Int × Int) : Option Int → Option Int
   | some q => if w.1 ≤ q ∧ q ≤ w.2 then some q else none
   | none => none
 
-/-- `lift_window` in `_liftover.py`, returning
-`((start, end), lead_positions)`. Frames and leads are paired by
-`zip(frames, lead_positions)`. -/
+/-- Shared bounds and the usable leads of `LiftedWindow.panels`. The two lists
+model the frames and requested leads of the same ordered panel sequence. -/
 def liftWindowLeads (lifter : Lifter) (start end_ : Int) (frames : List (List Int))
     (leads : List (Option Int)) : Option ((Int × Int) × List (Option Int)) :=
   match liftWindow lifter start end_ frames with
@@ -174,9 +170,8 @@ def Inside (w : Int × Int) (q : Int) : Prop := w.1 ≤ q ∧ q ≤ w.2
 instance (w : Int × Int) (q : Int) : Decidable (Inside w q) := by
   unfold Inside; infer_instance
 
-/-- Hypothesis on the real lifter, not on the model: every hit is a 0-based
-coordinate, so it is `≥ 0`. pyliftover returns chain coordinates, which are
-non-negative; `InMemoryLifter` returns whatever its dict holds. -/
+/-- Every hit is a nonnegative 0-based coordinate. Python checks the target
+of every retained hit, even if a custom lifter supplies it. -/
 def NonnegLifter (lifter : Lifter) : Prop := ∀ x, ∀ h ∈ lifter x, 0 ≤ h.2
 
 /-! ## Bounded exhaustive checks -/
@@ -234,8 +229,7 @@ def badWindows1 (cod : List (List (Bool × Int))) (n : Nat) :
       (sublists (positions n)).filterMap fun f =>
         if windowHolds (tableLifter tbl) r.1 r.2 [f] then none else some (tbl, r, f)
 
-/-- Counter-examples to (a)/(b) with two frames, exercising the `min(starts)`
-/ `max(ends)` aggregation. -/
+/-- Counter-examples to (a)/(b) with two frames and their shared bounds. -/
 def badWindows2 (cod : List (List (Bool × Int))) (n : Nat) :
     List (List (List (Bool × Int)) × (Int × Int) × List Int × List Int) :=
   (tables cod n).flatMap fun tbl =>
@@ -535,7 +529,7 @@ theorem liftOne_shift (lifter : Lifter) (k : Int) (hShift : ∀ x, lifter x = [(
 and that lifts lies in the returned window.
 
 Hypotheses, all about the real code rather than the model:
-* `hNonneg`: the lifter returns 0-based coordinates `≥ 0`, so `1 ≤ lift.start`.
+* `hNonneg` gives 0-based coordinates `≥ 0`, so `1 ≤ result.start`.
 * `hlo`, `hhi`: the row is inside `[start, end]`; `filter_by_region` selects
   exactly those, which gives `start ≤ src_min ≤ src_max ≤ end`.
 * `hf`: the frame is one of the frames passed in (so the list is non-empty). -/
@@ -574,7 +568,7 @@ theorem lift_window_contains (lifter : Lifter) (hNonneg : NonnegLifter lifter)
   simp only [Inside] at hin ⊢
   omega
 
-/-- (c) Left margin. `hNoClamp`: the `max(1, …)` of `window_start` does not bind. Then
+/-- (c) Left margin. Under `hNoClamp`, the `max(1, …)` of `left` does not bind. Then
 the gap before the first lifted row equals the source gap `src_min - start`. -/
 theorem window_start_margin (start srcMin liftStart : Int)
     (hNoClamp : 1 ≤ liftStart - (srcMin - start)) :
@@ -582,7 +576,7 @@ theorem window_start_margin (start srcMin liftStart : Int)
   simp only [windowStart]
   omega
 
-/-- (c) Right margin. `hNoFloor`: the `window_start + 1` floor of the window end
+/-- (c) Right margin. Under `hNoFloor`, the `left + 1` floor of the window end
 does not bind. Then the gap after the last lifted row equals `end - src_max`. -/
 theorem window_end_margin (end_ srcMax liftEnd ws : Int)
     (hNoFloor : ws + 1 ≤ liftEnd + (end_ - srcMax)) :
@@ -657,7 +651,7 @@ def escapeLifter : Lifter := fun x =>
 /-- Why (e) needs the final-window check: `start = 50 ≤ lead = 150 ≤ end = 250`,
 the lifter is non-negative, the window is `(50, 250)` and the lead lifts to
 `5000`, because it is lifted on its own (by `liftover_region`) and never
-enters `lift.start` / `lift.end`. `lift_window` returns no lead
+enters `result.start` / `result.end`. `lift_window` returns no usable lead
 for it. -/
 theorem lead_not_a_row_is_dropped :
     liftLead escapeLifter (some 150) = some 5000 ∧
@@ -688,7 +682,8 @@ theorem stray_lead_on_a_row_is_dropped :
   decide
 
 /-- (b) needs `NonnegLifter`: a hit at 0-based `-5` lifts row 3 to `-4`, and
-the `max(1, …)` clamp of `window_start` puts the window start at 1, right of it. -/
+the `max(1, …)` clamp of `left` puts the window start at 1, right of it.
+Python rejects this target before running the modelled arithmetic. -/
 theorem negative_lifter_escapes :
     liftWindow (fun _ => [(true, -5)]) 1 5 [[3]] = some (1, 2) ∧
       (liftOne (fun _ => [(true, -5)]) 3).2 = some (-4) ∧

@@ -147,9 +147,11 @@ class MiamiPlotter:
                     "start must not exceed end"
                 )
         top_df, bottom_df = to_pandas(top_df), to_pandas(bottom_df)
-        top_threshold = resolve_threshold(top_threshold, self.genomewide_threshold)
+        top_threshold = resolve_threshold(
+            top_threshold, self.genomewide_threshold, parameter="top_threshold"
+        )
         bottom_threshold = resolve_threshold(
-            bottom_threshold, self.genomewide_threshold
+            bottom_threshold, self.genomewide_threshold, parameter="bottom_threshold"
         )
 
         top_prepared, bottom_prepared = prepare_genomewide_frames(

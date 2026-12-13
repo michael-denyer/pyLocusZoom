@@ -537,8 +537,11 @@ class TestPValuePolicyTable:
 
     @pytest.mark.parametrize("family", sorted(POLICY_ENTRY_POINTS))
     @pytest.mark.parametrize(
-        "value", [np.nan, 0.0, 1.5, "NS"], ids=["nan", "zero", "above-one", "text"]
+        "value",
+        [np.nan, 0.0, 1.5, "NS", 0.1 + 0.03j],
+        ids=["nan", "zero", "above-one", "text", "complex"],
     )
+    @pytest.mark.filterwarnings("error:.*complex.*")
     def test_family_follows_its_policy_row(self, family, value, tmp_path):
         from pylocuszoom import ValidationError
         from pylocuszoom._data import P_VALUE_POLICY

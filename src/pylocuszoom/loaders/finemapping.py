@@ -17,7 +17,7 @@ import pandas as pd
 
 from ..exceptions import LoaderValidationError
 from ..finemapping import _normalize_credible_set_ids
-from ..schemas import FINEMAPPING_LOAD
+from ..schemas import CAVIAR_LOAD, FINEMAPPING_LOAD
 from ._engine import LoaderSpec, _load_tabular
 
 
@@ -115,9 +115,7 @@ _CAVIAR_SPEC = LoaderSpec(
     log_fmt="Loaded CAVIAR file with {n} variants",
     # CAVIAR .set files are headerless: SNP_ID Causal_Post_Prob.
     read={"sep": r"\s+", "header": None, "names": ["rs", "pip"]},
-    schema=FINEMAPPING_LOAD,
-    # CAVIAR carries no position; callers merge a SNP annotation to add it.
-    schema_requires=("pos",),
+    schema=CAVIAR_LOAD,
 )
 
 

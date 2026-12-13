@@ -63,7 +63,7 @@ The common development commands are:
 | `uv tool run ruff format --check src/ tests/` | Verify formatting without changes (matches CI check). |
 | `uv run pre-commit run --all-files` | Run the full pre-commit suite against every file in the repo. |
 | `uv build` | Build the wheel and sdist via hatchling into `dist/`. |
-| `uv run python examples/generate_example_plots.py` | Regenerate example plots shown in the README. |
+| `uv run python examples/generate_example_plots.py [scenario]` | Regenerate every example, or pass one name such as `miami`. Use `--help` to list scenarios. |
 | `scripts/example_diff.sh [--keep]` | Generate outside the checkout and compare exports with HEAD. Exit 1 means differences; exit 2 means failure. `--keep` accepts generated changes only when affected exports have no manual edits. |
 | `FORMAL_VERIFY=<checkout> scripts/check-models.sh [tla\|lean]` | Run the TLA+ matrices and the Lean package in `specs/`. See [Model Checking](TESTING.md#model-checking). |
 | `uv lock` | Refresh `uv.lock` after changing dependencies in `pyproject.toml`. |
@@ -81,6 +81,11 @@ own has the plotly.js bundle embedded. `scripts/example_diff.py` normalises
 per-run div ids and treats a changed CDN version as a real difference, because it
 changes the runtime the export loads.
 
+The input builders in `examples/gallery/fixtures.py` use local random streams.
+Each plot in `examples/gallery/scenarios.py` can run independently. Only
+`regional_recomb` and `regional_with_ld_heatmap` require the canine maps.
+Importing the generator does not fetch data or create figures.
+
 The generator treats any `UserWarning` as an error. pyLocusZoom reports a skipped
 layer (recombination overlay, gene track, LD colouring) as a `UserWarning` and
 draws the figure without it, so a warning means a degraded export. The generator
@@ -93,7 +98,26 @@ uv run python -c "from pylocuszoom import download_canine_recombination_maps as 
 ```
 
 `scripts/example_diff.sh` exits 2 when the generator fails, with or without
-`--keep`, so a degraded export is never compared or accepted.
+`--keep`, so a degraded export is never compared or accepted. CI runs
+`bash scripts/example_diff.sh --generated "$RUNNER_TEMP/example-exports"` on
+the output of its one generation pass. Both checks compare the complete set
+of paths, exact PNG bytes and HTML after normalising generated IDs. Use the
+locked Python 3.11 environment, Agg backend and bundled DejaVu Sans font to
+review differences. Compare fresh renders from both revisions under the
+same environment before accepting a change to the saved gallery.
+
+## Migrating configuration calls
+
+Run `uv run --extra dev python scripts/migrate_to_config_models.py PATH...`
+on Python files, notebooks or Markdown. The tool recognises pyLocusZoom
+imports, aliases and simple assignments to plotters. It reports unresolved
+calls for manual review and leaves notebook magics alone. If a call mixes
+an existing model such as `ld=` with a flat keyword such as `lead_pos=`,
+merge the options yourself at the reported location, then rerun the command.
+
+The command validates all proposed changes before replacing any files.
+Replacement is atomic per file. If a filesystem error interrupts replacement,
+the command identifies the file and lists earlier successful replacements.
 
 ## Example Notebook
 

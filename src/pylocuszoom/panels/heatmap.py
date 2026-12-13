@@ -12,7 +12,7 @@ from ..backends.composition import draw_ld_heatmap
 from ..colors import LEAD_SNP_HIGHLIGHT_COLOR
 from ..config import RegionConfig
 from ..exceptions import ValidationError
-from ..logging import logger
+from ..schemas import Canonical
 from .association import AssociationInput
 
 
@@ -48,11 +48,11 @@ class HeatmapPanel:
         """
         matrix, snp_ids = prepare_ld_matrix(ld_matrix, snp_ids)
         df = source.data
-        rs_col, pos_col = source.rs_col, source.columns.pos_col
+        rs_col, pos_col = source.rs_col, Canonical.POS
         if rs_col is None:
             raise ValidationError(
                 "Cannot map heatmap to genomic coords: column "
-                f"'{source.columns.rs_col}' not in GWAS data"
+                f"'{Canonical.RS}' not in GWAS data"
             )
 
         requested = df.loc[df[rs_col].isin(snp_ids)]
@@ -82,9 +82,6 @@ class HeatmapPanel:
                 "Regional heatmap SNPs must have distinct genomic positions"
             )
 
-        lead_snp_id = (
-            df.at[source.lead_index, rs_col] if source.lead_index is not None else None
-        )
         return cls(
             matrix=matrix[np.ix_(indices, indices)],
             region=region,
@@ -92,15 +89,11 @@ class HeatmapPanel:
             x_positions=x_positions,
             snp_ids=kept_ids,
             metric=metric,
-            lead_snp_id=lead_snp_id,
+            lead_snp_id=source.lead_snp_id,
         )
 
     def draw(self, backend: PlotBackend, ax: Any) -> None:
         """Draw the lower-triangle LD heatmap and its lead-SNP crosshair."""
-        n_snps = len(self.snp_ids)
-        if n_snps < 2:
-            logger.debug("Skipping heatmap: fewer than 2 SNPs after filtering")
-            return
         draw_ld_heatmap(
             backend,
             ax,

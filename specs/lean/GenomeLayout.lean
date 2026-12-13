@@ -2,14 +2,14 @@
 # Cumulative chromosome offsets on the shared Manhattan x axis
 
 Source: `src/pylocuszoom/manhattan.py`
-* `manhattan.py::GenomeLayout.from_frames`: the per-chromosome maximum
-  `max_by_chrom`, the offset loop `for chrom in list(order) + unknown` (which
-  also fills `max_positions`), the cumulative x `pooled["_cumulative_pos"]`,
-  and `total_length=cumulative`.
+* `manhattan.py::GenomeLayout.from_frames`: the per-chromosome maximum in
+  `summary`, the offset loop over present chromosomes in display order
+  (which also fills `max_positions`), and `total_length=cumulative`.
 * `manhattan.py::_apply_genome_layout`: `map(layout.offsets) + pos`.
 * `manhattan.py::prepare_genomewide_frames`: every row that survives p-value
   filtering is checked against `schemas.py::genomewide_coordinate_spec`, which
   rejects a null chromosome or a null, non-numeric or below-1 position.
+  `_data.py::absolute_positions` checks finite whole bases before conversion.
 * `src/pylocuszoom/panels/miami.py::miami_plan`: a highlight region is drawn
   from `offsets[chrom] + start` to `offsets[chrom] + min(end, max_positions[chrom])`
   and skipped when `start > max_positions[chrom]`.
@@ -34,23 +34,24 @@ Outside the model (assumptions, see the report):
   which rejects a name repeated after normalisation; the built-in species
   orders (`species.py::CANINE_CHROMOSOMES`, `FELINE_CHROMOSOMES`,
   `HUMAN_CHROMOSOMES`) carry none;
-* positions are integers (`int(max_by_chrom[chrom])` truncates a float maximum);
-* every x fits int64, the dtype pandas gives `map(offsets) + pos`
-  (`totalFrom_le` bounds the largest x by `n * (M + gap)`).
+* positions are integers, checked before grouping;
+* every x fits int64, the dtype pandas gives `map(offsets) + pos`.
+  Python rejects a gap or cumulative maximum above 2^53 - 1 before drawing.
+  `totalFrom_le` bounds the largest x by `n * (M + gap)`.
 -/
 
 namespace GenomeLayout
 
 /-! ## Transcription -/
 
-/-- `pooled.groupby("_chrom_str")["_pos"].max()` in `from_frames`. A group
+/-- The grouped position maximum in `from_frames`. A group
 always has a row; the empty list is given 0 only to make the function total. -/
 def max_by_chrom : List Int → Int
   | [] => 0
   | q :: qs => qs.foldl max q
 
 /-- The offset loop of `from_frames`: `offsets[chrom] = cumulative`
-then `cumulative += int(max_by_chrom[chrom]) + gap`. -/
+then `cumulative += maximum + gap`. -/
 def offsetsFrom (gap : Int) : Int → List Int → List Int
   | _, [] => []
   | cumulative, m :: rest => cumulative :: offsetsFrom gap (cumulative + (m + gap)) rest
@@ -77,7 +78,7 @@ def from_frames (chroms : List (List Int)) (gap : Int) : GenomeLayout :=
   { offsets := offsetsFrom gap 0 maxes, max_positions := maxes,
     total_length := totalFrom gap 0 maxes }
 
-/-- `_cumulative_pos`, as `from_frames` and `_apply_genome_layout` compute it:
+/-- `_cumulative_pos`, as `_apply_genome_layout` computes it:
 `map(layout.offsets) + pos`. `none` is the NaN pandas gives a chromosome the
 layout has no offset for. -/
 def cumulative_pos (L : GenomeLayout) (c : Nat) (p : Int) : Option Int :=

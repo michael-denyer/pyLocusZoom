@@ -78,6 +78,28 @@ def test_check_preserves_manual_edits_and_returns_difference(example_repo):
     assert git("stash", "list") == ""
 
 
+def test_ci_compares_complete_existing_output_without_rerendering(
+    example_repo, tmp_path
+):
+    generated = tmp_path / "render"
+    saved = generated / "examples/matplotlib/plot.png"
+    saved.parent.mkdir(parents=True)
+    saved.write_bytes(b"baseline")
+    check = run_check(example_repo, "--generated", str(generated))
+    assert check.returncode == 0
+    assert check.stdout.strip() == "NO REAL DIFFS"
+    saved.rename(saved.with_name("renamed.png"))
+    diff = run_check(example_repo, "--generated", str(generated))
+    assert diff.returncode == 1
+    assert diff.stdout.splitlines() == [
+        "REAL DIFF: examples/matplotlib/plot.png",
+        "REAL DIFF: examples/matplotlib/renamed.png",
+    ]
+    assert (
+        run_check(example_repo, "--generated", str(generated), "--keep").returncode == 2
+    )
+
+
 def test_accept_updates_only_generated_exports(example_repo):
     repo, _, _ = example_repo
     generator = repo / "examples/generate_example_plots.py"

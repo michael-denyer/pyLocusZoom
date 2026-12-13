@@ -160,12 +160,17 @@ jobs:
 
       # The generator fails on any UserWarning, so a skipped overlay fails the job.
       - name: Generate example exports
+        env:
+          MPLBACKEND: Agg
         run: |
           out="$RUNNER_TEMP/example-exports"
           mkdir -p "$out/examples/matplotlib" "$out/examples/plotly" "$out/examples/bokeh"
           cd "$out"
           uv run --locked --extra dev --project "$GITHUB_WORKSPACE" \
             python "$GITHUB_WORKSPACE/examples/generate_example_plots.py"
+
+      - name: Compare rendered and tracked examples
+        run: bash scripts/example_diff.sh --generated "$RUNNER_TEMP/example-exports"
 
       - name: Execute notebook
         run: uv run --locked --extra dev python scripts/execute_notebook.py examples/getting_started.ipynb

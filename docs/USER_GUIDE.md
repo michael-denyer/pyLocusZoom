@@ -310,7 +310,7 @@ fig = plotter.plot(
 
 **Features:**
 
-- Heatmap panel automatically added below association plot
+- The regional heatmap needs at least two overlapping SNPs. One match emits a warning and omits the panel. Zero matches raise `ValidationError`.
 - SNPs aligned with x-axis coordinates from GWAS data
 - Works with both `plot()` and `plot_stacked()`
 - Heatmap at very bottom in stacked plots
@@ -1156,7 +1156,7 @@ are larger, and stacked figures use smaller panel titles and axis labels.
 | `tick_label_fontsize` | int | None | Tick labels on both axes. |
 | `tick_step` | int | 1 | Label every n-th chromosome or category that carries data, starting with the first. At least 1. |
 | `tick_rotation` | int | None | Chromosome or category tick label rotation in degrees. |
-| `chrom_gap` | int | 1,000,000 | Base pairs between one chromosome's last position and the next chromosome's first. |
+| `chrom_gap` | int | 1,000,000 | Gap between chromosomes in base pairs. The gap and each cumulative position must be at most `2**53 - 1` so adjacent bases stay distinct on the axis. |
 | `line_style` | str | `"--"` | Linestyle of the significance and suggestive lines and the QQ diagonal: `"-"`, `"--"`, `":"` or `"-."`. |
 | `line_width` | float | 1.0 | Width of the same lines. |
 | `title_fontweight` | str | `"bold"` | Weight of the figure title and panel titles: `"bold"` or `"normal"`. |
@@ -1440,6 +1440,16 @@ every plotter defaults to them, so a loaded frame plots without renaming.
 Other names, including GEMMA's own `ps` and `p_wald`, are named through
 `ColumnConfig` and `GenomeWideConfig`.
 
+Positions must be finite, positive whole numbers in a numeric column. For
+example, `100.0` is valid and `100.75` is rejected. Regional plots check positions
+before selecting the interval. Genome-wide plots first drop rows with invalid
+p-values, then check positions on the remaining rows. A p-value with a nonzero
+imaginary component is invalid even if its real part is in range.
+
+If two input columns would share the same output name, the loader raises
+`LoaderValidationError` with the source names and destination. For example,
+choose one of `SNP` and `rs` before loading a PLINK file that contains both.
+
 Regional plots select chromosome and inclusive position bounds before choosing a
 lead, scaling axes, labeling points or calculating LD. A frame without the
 `chrom_col` column raises; pass `ColumnConfig(chrom_col=None)` for a frame that
@@ -1450,7 +1460,11 @@ position shared by multiple variants selects the strongest p-value at that
 position, with input order breaking ties. Lead selection uses the original
 p-values even when extremely small values share the same plotted height.
 That row also defines label eligibility. Nearby non-lead variants are excluded
-before ranking labels.
+before ranking labels. If a requested reference lead is missing from the
+retained rows, the affected panel warns and skips PLINK. Precomputed LD
+colours remain available without a lead. A reference lead that fails to lift
+still raises an error.
+For precomputed LD, provide R² values in `[0, 1]`. Missing values are grey.
 When you request reference LD, the plot uses the computed values even if the
 frame already has an `R2` column. The caller's frame is unchanged. Regional
 heatmaps sort SNPs and both matrix axes together, and require distinct
@@ -1899,8 +1913,10 @@ plotter = LocusZoomPlotter(
 ```
 
 Every plot method with a significance line also takes a per-call threshold
-argument. Omit it to inherit the plotter's `genomewide_threshold`, pass a
-p-value to override it for one call, or pass `None` to draw no line. The
+argument. Omit it to inherit the plotter's default for that line, pass a
+p-value to override it for one call, or pass `None` to draw no line.
+Every active threshold must be a finite real number in `(0, 1]`. This includes
+the optional Manhattan suggestive line, which has no inherited default. The
 argument is not spelled the same way everywhere, and two methods do not take
 one at all:
 

@@ -25,7 +25,7 @@ from .exceptions import DataDownloadError, RecombinationMapNotFound, ValidationE
 from .genome_build import GENOME_BUILDS, assembly_token, resolve_build
 from .logging import logger
 from .species import Species, resolve_species
-from .utils import _platform_cache_base
+from .utils import _platform_cache_base, normalize_chrom
 
 CANINE_MAP_FILENAMES = frozenset(f"chr{chrom}_recomb.tsv" for chrom in range(1, 39))
 
@@ -402,7 +402,7 @@ def load_recombination_map(
     if data_dir is None and key not in RECOMB_SOURCES:
         raise RecombinationMapNotFound(_own_maps_message(key))
     data_path = _resolve_map_dir(data_dir)
-    chrom_str = str(chrom).replace("chr", "")
+    chrom_str = normalize_chrom(chrom)
     if (
         not chrom_str
         or "/" in chrom_str

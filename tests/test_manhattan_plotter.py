@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from pylocuszoom import GenomeWideConfig, GenomeWideStyle
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.exceptions import ValidationError
 from pylocuszoom.manhattan_plotter import ManhattanPlotter
 from tests.figure_probes import PROBES
@@ -319,6 +320,35 @@ class TestGenomeWideBoundary:
         with pytest.raises(ValidationError, match="Column 'BP': 1 values < 1"):
             plotter.plot_manhattan(df, config=config)
 
+    @pytest.mark.parametrize(
+        "positions",
+        [
+            [100.5, 101],
+            [np.inf, 101],
+            [True, True],
+            [2**63, 101],
+            pd.Series([100, pd.NA], dtype="Int64"),
+        ],
+    )
+    def test_positions_are_one_based_finite_integers(self, plotter, positions):
+        frame = pd.DataFrame({"chr": [1, 2], "BP": positions, "p_value": 0.1})
+        with pytest.raises(ValidationError, match="BP"):
+            plotter.plot_manhattan(frame, config=GenomeWideConfig(pos_col="BP"))
+
+    @pytest.mark.parametrize("end,gap", [(2**53 - 1, 0), (10, 2**53 - 1)])
+    def test_stacked_positions_must_remain_exact_after_offsets(self, plotter, end, gap):
+        first = pd.DataFrame({"chr": [1], "pos": [end], "p_value": [0.1]})
+        last = pd.DataFrame({"chr": 2, "pos": [1, 2], "p_value": [0.2, 0.3]})
+        with pytest.raises(ValidationError, match="cumulative position"):
+            plotter.plot_manhattan_stacked(
+                [first, last], style=GenomeWideStyle(chrom_gap=gap)
+            )
+
+    def test_single_point_padding_rejects_an_unrepresentable_gap(self, plotter):
+        frame = pd.DataFrame({"chr": [1], "pos": [10], "p_value": [0.1]})
+        with pytest.raises(ValidationError, match="chrom_gap"):
+            plotter.plot_manhattan(frame, style=GenomeWideStyle(chrom_gap=10**400))
+
     def test_all_invalid_p_values_name_the_configured_column(self, plotter):
         df = pd.DataFrame({"CHR": ["1", "2"], "BP": [100, 200], "P": [np.nan, 1.5]})
         config = GenomeWideConfig(chrom_col="CHR", pos_col="BP", p_col="P")
@@ -348,9 +378,10 @@ class TestGenomeWideBoundary:
         with pytest.raises(ValidationError, match="Column 'pos': 1 values < 1"):
             plotter.plot_manhattan_stacked([manhattan_chrom_df, bad])
 
-    @pytest.mark.parametrize("position", [0, np.nan])
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    @pytest.mark.parametrize("position", [0, np.nan, np.inf, 100.75])
     def test_position_on_a_row_dropped_for_its_p_value_is_not_checked(
-        self, plotter, position
+        self, backend, position
     ):
         df = pd.DataFrame(
             {
@@ -359,9 +390,10 @@ class TestGenomeWideBoundary:
                 "p_value": [1e-5, 1e-6, np.nan],
             }
         )
-        fig = plotter.plot_manhattan(df, style=GenomeWideStyle(chrom_gap=0))
-
-        x = sorted(x for coll in fig.axes[0].collections for x, _ in coll.get_offsets())
+        fig = ManhattanPlotter(species="human", backend=backend).plot_manhattan(
+            df, style=GenomeWideStyle(chrom_gap=0)
+        )
+        x = [x for x, _ in PROBES[backend].marker_points(fig)]
         assert x == [100, 150]
 
     def test_options_are_keyword_only(self, plotter, manhattan_chrom_df):

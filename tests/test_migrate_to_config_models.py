@@ -1,10 +1,143 @@
-"""Migrate configuration calls in notebooks without leaving unresolved names."""
+"""Migrate configuration calls without leaving unresolved names or partial edits."""
+
+import subprocess
+import sys
+from pathlib import Path
 
 import nbformat
 import pandas as pd
 import pytest
 
-from scripts.migrate_to_config_models import rewrite_notebook, rewrite_py
+from scripts.migrate_to_config_models import migrate, rewrite_notebook, rewrite_py
+
+
+def test_failed_replacement_names_the_path_and_removes_staging_files(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "analysis.py"
+    path.write_text("import pylocuszoom as pl\npl.PanelInputs(eqtl_df=frame)\n")
+    original = path.read_bytes()
+
+    def fail_replace(temp, target):
+        assert temp.parent == target.parent
+        raise PermissionError("read-only directory")
+
+    monkeypatch.setattr(Path, "replace", fail_replace)
+    with pytest.raises(OSError, match="analysis.py.*read-only"):
+        migrate([path])
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize(
+    "prefix", ["def run(pylocuszoom):\n    ", "pylocuszoom = other\n"]
+)
+def test_shadowed_package_name_is_not_an_import(tmp_path, prefix):
+    path = tmp_path / "shadowed.py"
+    path.write_text(prefix + "pylocuszoom.PanelInputs(eqtl_df=frame)\n")
+    before = path.read_bytes()
+    rewrite_py(path)
+    assert path.read_bytes() == before
+
+
+def test_markdown_blocks_compile_and_repeat_without_changes(tmp_path):
+    path = tmp_path / "analysis.md"
+    fence = "```"
+    path.write_text(
+        f"Example\n\n{fence}python\nimport pylocuszoom as pl\n"
+        f"options = pl.PanelInputs(eqtl_df=frame)\n{fence}\n"
+    )
+    migrate([path])
+    text = path.read_text()
+    code = text.split(f"{fence}python\n")[1].split(fence)[0]
+    assert "EqtlInput(data=frame)" in code
+    compile(code, str(path), "exec")
+    migrate([path])
+    assert path.read_text() == text
+
+
+@pytest.mark.parametrize(
+    "source,keyword",
+    [
+        (
+            "p = pl.LocusZoomPlotter()\np.plot(frame, chrom=1, ld=old, lead_pos=50)",
+            "ld",
+        ),
+        ("pl.PanelInputs(eqtl=previous, eqtl_df=frame)", "eqtl"),
+        ("p.plot(frame, chrom=1, ld=pl.LDConfig(ld_col='r'), lead_pos=50)", "ld"),
+        ("pl.ManhattanPlotter().plot_qq(frame, config=old, p_col='p')", "config"),
+        ("pl.ColocPlotter().plot_coloc(a, b, config=old, ld_col='r')", "config"),
+    ],
+)
+def test_mixed_calls_leave_every_file_unchanged(tmp_path, source, keyword):
+    first, last = tmp_path / "valid.py", tmp_path / "mixed.py"
+    first.write_text("from pylocuszoom import PanelInputs\nPanelInputs(eqtl_df=f)\n")
+    last.write_text(f"import pylocuszoom as pl\n{source}\n")
+    originals = [p.read_bytes() for p in (first, last)]
+    result = subprocess.run(
+        [sys.executable, "scripts/migrate_to_config_models.py", str(first), str(last)],
+        cwd=Path(__file__).resolve().parents[1],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert f"{last}:{source.count(chr(10)) + 2}:" in result.stderr
+    assert keyword in result.stderr
+    assert [p.read_bytes() for p in (first, last)] == originals
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", "import pylocuszoom as pl\n", "from elsewhere import PanelInputs\n"]
+)
+def test_unrelated_plotters_are_reported_and_unchanged(tmp_path, capsys, prefix):
+    path = tmp_path / "other.py"
+    path.write_text(
+        prefix
+        + "other.plot(data, chrom=1, figsize=(4, 4))\nPanelInputs(eqtl_df=frame)\n"
+    )
+    original = path.read_bytes()
+    rewrite_py(path)
+    assert path.read_bytes() == original
+    assert str(path) in capsys.readouterr().err
+
+
+def test_assigned_plotter_and_aliased_panel_migrate_once(tmp_path):
+    path = tmp_path / "plots.py"
+    path.write_text(
+        "from pylocuszoom import PanelInputs as Inputs, LocusZoomPlotter as Regional\n"
+        "p = Regional()\n"
+        "p.plot(frame, chrom=1, start=1, end=80, lead_pos=5, eqtl_df=frame)\n"
+        "opts = Inputs(eqtl_df=frame)\n"
+        "def unrelated(p):\n    p.plot(data, chrom=1, figsize=(4, 4))\n"
+    )
+    path.chmod(0o750)
+    rewrite_py(path)
+    rewritten = path.read_text()
+    compile(rewritten, str(path), "exec")
+    assert "ld=LDConfig(lead_pos=5)" in rewritten
+    assert rewritten.count("eqtl=EqtlInput(data=frame)") == 2
+    assert "p.plot(data, chrom=1, figsize=(4, 4))" in rewritten
+    assert path.stat().st_mode & 0o777 == 0o750
+    rewrite_py(path)
+    assert path.read_text() == rewritten
+
+
+def test_late_notebook_conflict_has_cell_location_and_preserves_bytes(tmp_path):
+    path = tmp_path / "notebook.ipynb"
+    cells = [
+        "import pylocuszoom as pl",
+        "pl.PanelInputs(eqtl_df=f)",
+        "pl.PanelInputs(eqtl=old, eqtl_df=f)",
+    ]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in cells]),
+        path,
+    )
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match=r"notebook.ipynb.*cell 3.*eqtl"):
+        rewrite_notebook(path)
+    assert path.read_bytes() == original
 
 
 @pytest.mark.parametrize(

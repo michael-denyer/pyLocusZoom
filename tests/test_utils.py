@@ -433,6 +433,23 @@ class TestChromNormalizationProperties:
         assert normalize_chrom(once) == once
 
 
+@pytest.mark.parametrize(
+    "value", ["100", 100.75, float("inf"), pd.NA, True, 2**63, 1 + 2j]
+)
+def test_filter_by_region_rejects_invalid_positions_before_comparison(value):
+    frame = pd.DataFrame({"chr": [1], "BP": [value]})
+    with pytest.raises(ValidationError, match="BP"):
+        filter_by_region(frame, region=(1, 1, 200), pos_col="BP")
+
+
+def test_filter_by_region_normalizes_integral_floats_only_on_the_copy():
+    frame = pd.DataFrame({"chr": [1, 1], "BP": [100.0, 200.0]}, index=[2, 2])
+    result = filter_by_region(frame, region=(1, 100, 100), pos_col="BP")
+    assert result["BP"].tolist() == [100]
+    assert pd.api.types.is_integer_dtype(result["BP"])
+    assert pd.api.types.is_float_dtype(frame["BP"])
+
+
 class TestFilterByRegionProperties:
     """Region selection keeps exactly the rows inside the region."""
 

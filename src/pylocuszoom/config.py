@@ -42,6 +42,7 @@ from pydantic import (
     model_validator,
 )
 
+from ._data import validate_threshold
 from ._liftover import CoordinateLifter, load_chain
 from ._plotter_utils import (
     CHROMOSOME_GAP,
@@ -51,7 +52,9 @@ from .exceptions import ValidationError
 from .schemas import Canonical
 from .utils import normalize_chrom, to_pandas
 
-PValueThreshold = Annotated[float, Field(gt=0, le=1)]
+PValueThreshold = Annotated[
+    float, Field(gt=0, le=1), BeforeValidator(validate_threshold)
+]
 LDMetric = Literal["r2", "dprime"]
 
 
