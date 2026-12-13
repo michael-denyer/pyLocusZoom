@@ -5,6 +5,7 @@ import pytest
 
 from pylocuszoom import (
     DisplayConfig,
+    EqtlInput,
     FinemappingInput,
     LDConfig,
     LocusZoomPlotter,
@@ -14,6 +15,7 @@ from pylocuszoom._ld_enrichment import enrich_with_ld
 from pylocuszoom.config import RegionConfig
 from pylocuszoom.exceptions import (
     EmptyLDOutputError,
+    EQTLValidationError,
     FinemappingValidationError,
     LDUnavailableError,
 )
@@ -77,6 +79,28 @@ def test_empty_ld_output_reaches_the_caller(fake_plink, tiny_regional_gwas_df):
     source = AssociationInput(tiny_regional_gwas_df, lead_index=1, ld=ld, label=None)
     with plink_writes(HEADER), pytest.raises(EmptyLDOutputError):
         _enrich(source)
+
+
+@pytest.mark.parametrize("column", ["gene", "effect_size"])
+def test_duplicate_eqtl_role_fails_before_plink(
+    column, fake_plink, tiny_regional_gwas_df
+):
+    prefix, plink_writes = fake_plink
+    eqtl = pd.DataFrame(
+        [[1, 1_100_000, 0.03, 0.2, 0.3]],
+        columns=["chr", "pos", "p_value", column, column],
+    )
+    with plink_writes(HEADER) as run, pytest.raises(EQTLValidationError, match=column):
+        LocusZoomPlotter(species=None, plink_path="/mock/plink").plot(
+            tiny_regional_gwas_df,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            ld=LDConfig(lead_pos=1_100_000, ld_reference_file=prefix),
+            display=DisplayConfig(show_recombination=False),
+            panels=PanelInputs(eqtl=EqtlInput(data=eqtl)),
+        )
+    run.assert_not_called()
 
 
 def test_a_malformed_optional_panel_raises_before_plink_runs(

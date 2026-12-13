@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -34,6 +35,7 @@ import libcst as cst
 from libcst.helpers import get_full_name_for_node
 from libcst.metadata import (
     MetadataWrapper,
+    ParentNodeProvider,
     PositionProvider,
     QualifiedNameProvider,
     QualifiedNameSource,
@@ -139,22 +141,61 @@ _GENOMEWIDE = _owners({"config": ("GenomeWideConfig", GENOMEWIDE)})
 _COLOC = _owners({"config": ("ColocConfig", COLOC)})
 
 
+def _direct_binding(
+    statement: cst.CSTNode, parents: Mapping[cst.CSTNode, cst.CSTNode]
+) -> bool:
+    """Only trust statements directly in a scope, never a conditional suite."""
+    owner = parents[statement]
+    if isinstance(owner, cst.SimpleStatementLine):
+        owner = parents[owner]
+    if isinstance(owner, (cst.IndentedBlock, cst.SimpleStatementSuite)):
+        owner = parents[owner]
+    return isinstance(owner, (cst.Module, cst.FunctionDef, cst.ClassDef))
+
+
 class Rewriter(cst.CSTTransformer):
     """Recognize constructors and simple assignments within their lexical scope."""
 
     METADATA_DEPENDENCIES = (QualifiedNameProvider, PositionProvider, ScopeProvider)
 
-    def __init__(self, location: str, bindings: dict[str, str]) -> None:
+    def __init__(
+        self,
+        location: str,
+        bindings: dict[str, str],
+        parents: Mapping[cst.CSTNode, cst.CSTNode],
+        reserved: set[str],
+    ) -> None:
         self.location = location
         self.bindings = bindings
+        self.parents = parents
+        self.reserved = reserved
         self.needed: set[str] = set()
+
+    def _helper(self, model: str) -> str:
+        """Use one collision-free spelling in the import and every nested call."""
+        if model not in self.reserved:
+            self.needed.add(model)
+            return model
+        alias = f"_pylz_{model}"
+        while alias in self.reserved:
+            alias += "_"
+        self.needed.add(f"{model} as {alias}")
+        return alias
 
     def _name(self, node: cst.CSTNode, *, imported: bool = False) -> str:
         matches = self.get_metadata(QualifiedNameProvider, node, set())
         if len(matches) == 1:
             match = next(iter(matches))
-            if imported and match.source != QualifiedNameSource.IMPORT:
-                return ""
+            if imported:
+                if match.source != QualifiedNameSource.IMPORT:
+                    return ""
+                root = (get_full_name_for_node(node) or "").partition(".")[0]
+                scope = self.get_metadata(ScopeProvider, node)
+                origins = scope[root]
+                if len(origins) != 1 or not _direct_binding(
+                    next(iter(origins)).node, self.parents
+                ):
+                    return ""
             return match.name
         if matches:
             return ""
@@ -183,6 +224,7 @@ class Rewriter(cst.CSTTransformer):
                     self.bindings[name] = (
                         self._constructor(original.value)
                         if len(scope[assignment.target.value]) == 1
+                        and _direct_binding(original, self.parents)
                         else ""
                     )
         return updated
@@ -244,8 +286,7 @@ class Rewriter(cst.CSTTransformer):
             print(f"{location}: skipped unresolved {unresolved} call", file=sys.stderr)
             return call
         for (field, model), args in moved.items():
-            self.needed.add(model)
-            nested = _nested(field, model, args)
+            nested = _nested(field, self._helper(model), args)
             if model == "PanelInputs":
                 nested = nested.with_changes(
                     value=self._regroup(nested.value, _PANELS, location)
@@ -268,37 +309,9 @@ def _import_preamble_end(module: cst.Module) -> tuple[int, int]:
     return len(module.body), 0
 
 
-def _leading_pylocuszoom_imports(
-    module: cst.Module, line_index: int, offset: int
-) -> list[cst.ImportAlias]:
-    """Find named imports from pylocuszoom before any executable statements."""
-    return [
-        alias
-        for index, line in enumerate(module.body[: line_index + 1])
-        if isinstance(line, cst.SimpleStatementLine)
-        for stmt in (line.body[:offset] if index == line_index else line.body)
-        if isinstance(stmt, cst.ImportFrom)
-        and not stmt.relative
-        and isinstance(stmt.module, cst.Name)
-        and stmt.module.value == "pylocuszoom"
-        and not isinstance(stmt.names, cst.ImportStar)
-        for alias in stmt.names
-    ]
-
-
-def _add_import(module: cst.Module, names: set) -> cst.Module:
+def _add_import(module: cst.Module, names: set[str]) -> cst.Module:
     line_index, offset = _import_preamble_end(module)
-    present = {
-        alias.name.value
-        for alias in _leading_pylocuszoom_imports(module, line_index, offset)
-        if alias.asname is None or alias.asname.name.value == alias.name.value
-    }
-    missing = names - present
-    if not missing:
-        return module
-    line = cst.parse_statement(
-        f"from pylocuszoom import {', '.join(sorted(missing))}\n"
-    )
+    line = cst.parse_statement(f"from pylocuszoom import {', '.join(sorted(names))}\n")
     body = list(module.body)
     if offset:
         # A semicolon-separated line can contain both a future import and
@@ -320,14 +333,23 @@ def _rewrite_unit(
     bindings: dict[str, str],
     *,
     block: bool = False,
-    notebook: bool = False,
+    notebook_names: set[str] | None = None,
 ) -> str:
     """Plan one complete Python unit and verify its final, importable syntax."""
+    notebook = notebook_names is not None
     try:
         wrapper = MetadataWrapper(cst.parse_module(source))
     except cst.ParserSyntaxError as exc:
         if block or notebook:
-            # A notebook magic or incomplete documentation snippet is opaque.
+            # Unknown code can rebind any name. A display-only magic on its
+            # own is safe, but Python following that magic may change names.
+            if notebook and not all(
+                not line.strip()
+                or line.lstrip().startswith("#")
+                or line.strip() == "%matplotlib inline"
+                for line in source.splitlines()
+            ):
+                bindings.clear()
             return source
         raise ValueError(f"{location}: {exc}") from exc
     if notebook:
@@ -335,13 +357,20 @@ def _rewrite_unit(
         # Even bindings outside simple assignments shadow earlier cells.
         for assignment in scope.assignments:
             bindings.pop(assignment.name, None)
-    rewriter = Rewriter(location, bindings)
+    parents = wrapper.resolve(ParentNodeProvider)
+    reserved = (
+        notebook_names
+        if notebook_names is not None
+        else set(re.findall(r"\w+", source))
+    )
+    rewriter = Rewriter(location, bindings, parents, reserved)
     module = wrapper.visit(rewriter)
     if notebook:
         for assignment in scope.assignments:
             if (
                 isinstance(assignment, cst.metadata.ImportAssignment)
                 and len(scope[assignment.name]) == 1
+                and _direct_binding(assignment.node, parents)
             ):
                 name = assignment.name
                 matches = assignment.get_qualified_names_for(name)
@@ -363,10 +392,17 @@ def _notebook(source: str, path: Path) -> str:
     nbformat.validate(nb, version=4)
     changed = False
     bindings: dict[str, str] = {}
+    # Reserve spellings even in opaque cells, which can still bind Python names.
+    reserved = {
+        word
+        for cell in nb.cells
+        if cell.cell_type == "code"
+        for word in re.findall(r"\w+", cell.source)
+    }
     for index, cell in enumerate(nb.cells, 1):
         if cell.cell_type == "code":
             result = _rewrite_unit(
-                cell.source, f"{path} cell {index}", bindings, notebook=True
+                cell.source, f"{path} cell {index}", bindings, notebook_names=reserved
             )
             if cell.source != result:
                 cell.source = result

@@ -43,6 +43,7 @@ from pydantic import (
 )
 
 from ._data import validate_threshold
+from ._ld_matrix import ordered_snp_ids
 from ._liftover import CoordinateLifter, load_chain
 from ._plotter_utils import (
     CHROMOSOME_GAP,
@@ -358,7 +359,9 @@ class LDHeatmapInput(_Config):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     matrix: Frame = Field(..., description="LD matrix")
-    snp_ids: List[str] = Field(..., description="Matrix row/column SNP ids")
+    snp_ids: Annotated[List[str], BeforeValidator(ordered_snp_ids)] = Field(
+        ..., description="SNP IDs in matrix row order"
+    )
     height: float = Field(
         default=0.25, gt=0, description="Height as a fraction of the association panel"
     )

@@ -21,9 +21,17 @@ from ..schemas import CAVIAR_LOAD, FINEMAPPING_LOAD
 from ._engine import LoaderSpec, _load_tabular
 
 
+def _membership_column(out_cols: dict[str, str]) -> str:
+    """Protect variant roles even when a source omits the corresponding column."""
+    name = out_cols["cs_col"]
+    if name in {"pos", "pip", "rs", "chr"}:
+        raise LoaderValidationError(f"cs_col={name!r} is reserved for variant data")
+    return name
+
+
 def _susie_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Standardize SuSiE credible set: -1 or NA (not in a set) become 0."""
-    cs_col = out_cols["cs_col"]
+    cs_col = _membership_column(out_cols)
     if cs_col in df.columns:
         ids = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
         df[cs_col] = ids.clip(lower=0).fillna(0).astype(int)
@@ -74,7 +82,7 @@ def load_susie(
 
 def _finemap_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Keep unassigned FINEMAP rows missing in the integer assignment column."""
-    cs_col = out_cols["cs_col"]
+    cs_col = _membership_column(out_cols)
     if cs_col in df.columns:
         df[cs_col] = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
     return df
@@ -135,7 +143,7 @@ def load_caviar(
 
 def _polyfun_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Normalize the credible-set column to non-null integers."""
-    cs_col = out_cols["cs_col"]
+    cs_col = _membership_column(out_cols)
     if cs_col in df.columns:
         ids = _normalize_credible_set_ids(df[cs_col], LoaderValidationError)
         df[cs_col] = ids.fillna(0).astype(int)

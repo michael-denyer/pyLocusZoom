@@ -62,6 +62,42 @@ def test_rebound_receiver_is_uncertain(tmp_path, capsys, rebind):
     assert "skipped unresolved plot" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "initial,uncertain",
+    [
+        ("p = pl.LocusZoomPlotter()", "%matplotlib inline\np = Other()"),
+        ("p = pl.LocusZoomPlotter()", "%run other_plotter.py"),
+        ("p = pl.LocusZoomPlotter()", "%%capture\np = Other()"),
+        ("p = Other()", "if flag:\n    p = pl.LocusZoomPlotter()"),
+        ("p = Other()", "for item in items:\n    p = pl.LocusZoomPlotter()"),
+        ("p = Other()", "if flag: p = pl.LocusZoomPlotter()"),
+        ("pl = other", "if flag: import pylocuszoom as pl\np = pl.LocusZoomPlotter()"),
+    ],
+)
+def test_notebook_migrates_only_definite_plotters(tmp_path, capsys, initial, uncertain):
+    path = tmp_path / "bindings.ipynb"
+    call = "p.plot(data, chrom=1, figsize=(2,3))"
+    sources = [
+        "import pylocuszoom as pl\n" + initial,
+        uncertain,
+        call,
+        "import pylocuszoom as pl\np = pl.LocusZoomPlotter()",
+        call,
+    ]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in sources]),
+        path,
+    )
+    rewrite_notebook(path)
+    cells = nbformat.read(path, as_version=4).cells
+    assert [cell.source for cell in cells[:3]] == sources[:3]
+    assert "cell 3:1:1: skipped unresolved plot" in capsys.readouterr().err
+    assert "display=DisplayConfig(" in cells[4].source
+    first = path.read_bytes()
+    rewrite_notebook(path)
+    assert path.read_bytes() == first
+
+
 def test_notebook_rebinding_clears_the_previous_plotter(tmp_path, capsys):
     path = tmp_path / "mixed.ipynb"
     cells = [
@@ -162,6 +198,41 @@ def test_assigned_plotter_and_aliased_panel_migrate_once(tmp_path):
     assert path.stat().st_mode & 0o777 == 0o750
     rewrite_py(path)
     assert path.read_text() == rewritten
+
+
+def test_generated_helper_cannot_be_shadowed_by_function_parameter(tmp_path):
+    path = tmp_path / "helpers.py"
+    path.write_text(
+        "import pylocuszoom as pl\n"
+        "def load(EqtlInput, frame):\n"
+        "    return pl.PanelInputs(eqtl_df=frame), EqtlInput\n"
+    )
+    rewrite_py(path)
+    namespace = {}
+    exec(compile(path.read_text(), str(path), "exec"), namespace)
+    frame = pd.DataFrame({"pos": [10]})
+    options, original = namespace["load"](7, frame)
+    assert options.eqtl.data is frame
+    assert original == 7
+
+
+def test_generated_import_preserves_existing_notebook_names(tmp_path):
+    path = tmp_path / "helpers.ipynb"
+    sources = [
+        "import pylocuszoom as pl\nEqtlInput = 7\n_pylz_EqtlInput = 8",
+        "options = pl.PanelInputs(eqtl_df=frame)",
+        "total = EqtlInput + _pylz_EqtlInput",
+    ]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in sources]),
+        path,
+    )
+    rewrite_notebook(path)
+    namespace = {"frame": pd.DataFrame({"pos": [10]})}
+    for cell in nbformat.read(path, as_version=4).cells:
+        exec(compile(cell.source, str(path), "exec"), namespace)
+    assert namespace["options"].eqtl.data is namespace["frame"]
+    assert namespace["total"] == 15
 
 
 def test_late_notebook_conflict_has_cell_location_and_preserves_bytes(tmp_path):

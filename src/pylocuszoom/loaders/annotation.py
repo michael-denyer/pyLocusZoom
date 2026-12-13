@@ -137,6 +137,7 @@ def _bed_names(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
 
 _BED_SPEC = LoaderSpec(
     log_fmt="Loaded {n} features from BED",
+    literal_columns=("name", "gene_name", "gene_id"),
     read={"sep": "\t"},
     col_map={
         "chrom": "chr",
@@ -171,7 +172,9 @@ def load_bed(
         >>> genes_df = load_bed("genes.bed")
     """
     spec = replace(
-        _BED_SPEC, read={**_BED_SPEC.read, "header": 0 if has_header else None}
+        _BED_SPEC,
+        read={**_BED_SPEC.read, "header": 0 if has_header else None},
+        literal_columns=_BED_SPEC.literal_columns if has_header else (3,),
     )
     df = _load_tabular(filepath, spec)
     df = df[df["start"] < df["end"]].copy()
@@ -188,6 +191,14 @@ def _ensembl_strand(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
 
 _ENSEMBL_SPEC = LoaderSpec(
     log_fmt="Loaded {n} genes from Ensembl export",
+    literal_columns=(
+        "Gene name",
+        "gene_name",
+        "external_gene_name",
+        "gene_id",
+        "Gene stable ID",
+        "ensembl_gene_id",
+    ),
     read={"sep": "\t"},
     col_map={
         "Chromosome/scaffold name": "chr",

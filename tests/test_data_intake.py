@@ -19,6 +19,23 @@ from tests.strategies import gwas_dataframes
 BAD_PVALUES = [1e-6, None, 0.0, -0.1, 1.5, 1e-320]
 
 
+@pytest.mark.filterwarnings("error:.*complex.*")
+def test_categorical_complex_pvalue_cannot_become_regional_lead(tiny_regional_gwas_df):
+    frame = tiny_regional_gwas_df.assign(
+        p_value=pd.Categorical([0.001 + 0.1j, 0.01, 0.1])
+    )
+    fig = LocusZoomPlotter(species=None).plot(
+        frame,
+        chrom=1,
+        start=1_000_000,
+        end=2_000_000,
+        display=DisplayConfig(show_recombination=False, snp_labels=False),
+    )
+    probe = PROBES["matplotlib"]
+    assert set(probe.marker_x(fig)) == {1_500_000, 1_900_000}
+    assert list(probe.marker_x(fig, color=LEAD_SNP_COLOR)) == [1_500_000]
+
+
 @pytest.mark.parametrize("family", ["regional", "genome-wide", "qq", "eqtl"])
 @pytest.mark.filterwarnings("error")
 def test_non_real_pvalues_do_not_contribute_real_heights(family):

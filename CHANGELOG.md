@@ -11,14 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Forest, PheWAS and categorical Manhattan plots preserve caller columns whose names coincide with internal plotting fields.
 - Colocalization plots reject repeated rows at a shared coordinate before calculating a correlation. The overlap helper still returns all matching rows.
-- LD heatmaps check that supplied SNP IDs are unique and agree with labelled matrix axes. Reordered columns stay aligned with their SNPs. A standalone heatmap with a labelled matrix no longer accepts display names as `snp_ids`; pass `matrix.to_numpy()` with the names instead.
-- Gene tracks use parent IDs or a unique compatible gene span to place exons, and warn once when exons match no gene. UCSC transcripts on opposite strands or at disjoint loci stay separate, and UCSC no longer returns exons for loci its biotype filter removed. GTF and reference annotations retain parent IDs, and the annotation cache preserves text such as `001` and `NA`. Older cache entries are refreshed on demand.
+- LD heatmaps reject unordered SNP IDs before conversion and check that IDs agree with labelled axes. For standalone display names on a labelled matrix, rename both axes with the same ID mapping so permuted columns stay aligned.
+- Gene tracks respect exon parent IDs even when zooming hides the parent. They warn once when exons match no gene. UCSC transcripts on opposite strands or at disjoint loci stay separate, and UCSC no longer returns exons for loci its biotype filter removed. GTF and reference annotations retain parent IDs. BED, BioMart and the annotation cache preserve text such as `001` and `NA`. Empty cached results keep the same coordinate types. Older cache entries are refreshed on demand.
 - Each PLINK calculation uses its own subdirectory under `working_dir` so repeated or concurrent runs cannot reuse another run's files.
 - Regional plots keep each panel's lead, labels and LD colours together through filtering and liftover. A missing reference lead warns once for the affected panel. A single overlapping SNP now skips the regional heatmap without reserving an empty axis.
+- A missing lead ID leaves other heatmap pairs visible and skips reference LD with a warning. Plots validate LD only for retained rows, reject duplicate eQTL gene and effect columns before PLINK, and discard non-real categorical p-values before selecting the lead.
+- File loaders reject duplicate headers, credible-set names that conflict with variant fields and GTEx identifiers with an empty chromosome.
 - Loaders reject conflicting column names and report invalid REGENIE scores by name. Regional selection, liftover and genome-wide layout check whole base positions before conversion. Recombination maps accept mixed-case chromosome prefixes.
 - Significance and suggestive lines require real probabilities in `(0, 1]`. A p-value with a nonzero imaginary component follows the same invalid-row policy as other invalid values.
 - Genome-wide plots compute shared ticks and extents from chromosome summaries. Incomplete figure grids fail before drawing. Tall Plotly stacks use row-aware spacing and adding a legend no longer serialises the figure.
 - The configuration migration tool reports conflicting keywords before writing any files, including on receivers it cannot identify, and otherwise skips unrecognised plotters. The gallery supports individual examples and CI compares all generated exports with the checked-in files.
+- Notebook migration skips uncertain plotters after conditional assignments and unparseable cells. Generated imports avoid collisions with existing names.
 - SciPy is now an explicit runtime dependency for QQ plots and colocalization.
 - LD colours reject R² outside `[0, 1]`, allowing `1e-6` of single-precision round-off at each end, and keep missing values grey.
 

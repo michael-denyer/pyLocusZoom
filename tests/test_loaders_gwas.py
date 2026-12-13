@@ -1,5 +1,6 @@
 """Tests for the GWAS summary-statistic file loaders."""
 
+import gzip
 import io
 
 import pytest
@@ -20,6 +21,20 @@ from pylocuszoom.loaders import (
 def test_regenie_bad_log_score_names_source(value):
     with pytest.raises(LoaderValidationError, match="LOG10P"):
         load_regenie(io.StringIO(f"CHROM GENPOS ID LOG10P\n1 100 a {value}\n"))
+
+
+@pytest.mark.parametrize("column", ["BP", "SNP"])
+def test_plink_rejects_repeated_raw_header(column):
+    text = f"CHR BP P SNP {column}\n1 100 .002 a 137\n"
+    with pytest.raises(LoaderValidationError, match=f"duplicate.*{column}"):
+        load_plink_assoc(io.StringIO(text))
+
+
+def test_plink_keeps_real_numbered_metadata(tmp_path):
+    path = tmp_path / "data.assoc.gz"
+    with gzip.open(path, "wt") as handle:
+        handle.write("CHR BP P SNP BP.1\n1 100 .002 a 137\n")
+    assert load_plink_assoc(path)["BP.1"].tolist() == [137]
 
 
 class TestPLINKLoader:

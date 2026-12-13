@@ -112,8 +112,15 @@ a change to the saved gallery.
 
 Run `uv run --extra dev python scripts/migrate_to_config_models.py PATH...`
 on Python files, notebooks or Markdown. The tool recognises pyLocusZoom
-imports, aliases and simple assignments to plotters. It reports unresolved
-calls for manual review and leaves notebook magics alone. If a call mixes
+imports, aliases and unconditional assignments to plotters. It reports unresolved
+calls for manual review, including the notebook cell and line. A conditional
+assignment cannot establish which plotter will receive the call. An unparseable
+cell can change any name, so the tool forgets earlier bindings and resumes
+after a clear import and assignment. A standalone `%matplotlib inline` with
+only comments or blank lines preserves bindings. The tool leaves magic cells
+unchanged and aliases generated imports to avoid shadowing local names.
+
+If a call mixes
 an existing model such as `ld=` with a flat keyword such as `lead_pos=`,
 merge the options yourself at the reported location, then rerun the command.
 

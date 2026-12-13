@@ -1,12 +1,21 @@
 """Shared intake for standalone and regional LD matrices."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from typing import List, Optional, Union
 
 import numpy as np
 import pandas as pd
 
 from .exceptions import ValidationError
+
+
+def ordered_snp_ids(axis: Iterable, name: str = "snp_ids") -> Iterable:
+    """Reject unordered input before a config or a panel converts it to a list."""
+    if not pd.api.types.is_list_like(axis) or isinstance(
+        axis, (Mapping, Set, pd.DataFrame)
+    ):
+        raise ValidationError(f"{name} must be an ordered sequence of SNP IDs")
+    return axis
 
 
 def _snp_labels(axis: Iterable, name: str) -> pd.Index:
@@ -20,12 +29,8 @@ def _snp_labels(axis: Iterable, name: str) -> pd.Index:
         ValidationError: If the axis is not an ordered sequence of unique,
             nonempty, non-null IDs.
     """
-    if not pd.api.types.is_list_like(axis, allow_sets=False) or isinstance(
-        axis, (Mapping, pd.DataFrame)
-    ):
-        raise ValidationError(f"{name} must be an ordered sequence of SNP IDs")
     values = []
-    for value in axis:
+    for value in ordered_snp_ids(axis, name):
         if not pd.api.types.is_scalar(value) or pd.isna(value):
             raise ValidationError(
                 f"{name} must contain one non-null SNP ID per variant"
@@ -92,7 +97,7 @@ def prepare_ld_matrix(
     if labels is not None and not labels.equals(supplied):
         raise ValidationError(
             "snp_ids must match the LD matrix SNP labels in row order. To label a "
-            "plot_ld_heatmap figure with other names, pass matrix.to_numpy() with "
-            "those names as snp_ids."
+            "plot_ld_heatmap figure with other names, rename both labelled axes "
+            "with matrix.rename(index=names_by_id, columns=names_by_id)."
         )
     return data, supplied.tolist()

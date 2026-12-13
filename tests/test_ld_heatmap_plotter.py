@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pylocuszoom import ValidationError
+from pylocuszoom import LDHeatmapInput, ValidationError
 from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.colors import (
     LD_NA_COLOR,
@@ -422,13 +422,32 @@ def test_heatmap_accepts_numeric_ids_read_from_csv(small_ld_matrix, tmp_path):
     np.testing.assert_allclose(actual, expected, equal_nan=True)
 
 
-def test_display_names_need_the_values_not_the_labelled_frame(small_ld_matrix):
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_display_names_preserve_snp_pairs_on_both_axes(small_ld_matrix, backend):
     names = ["GENE_A", "GENE_B", "GENE_C"]
-    with pytest.raises(ValidationError, match=r"plot_ld_heatmap.*to_numpy\(\)"):
-        LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix, snp_ids=names)
+    plotter = LDHeatmapPlotter(backend=backend)
+    shuffled = small_ld_matrix.iloc[:, [1, 0, 2]]
+    with pytest.raises(ValidationError, match=r"plot_ld_heatmap.*rename"):
+        plotter.plot_ld_heatmap(shuffled, snp_ids=names)
 
-    fig = LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix.to_numpy(), snp_ids=names)
-    assert tick_labels(fig) == (names, names)
+    mapping = dict(zip(shuffled.index, names))
+    renamed = shuffled.rename(index=mapping, columns=mapping)
+    fig = plotter.plot_ld_heatmap(renamed, snp_ids=names)
+    probe = PROBES[backend]
+    assert probe.ld_cells(fig) == probe.ld_cells(
+        plotter.plot_ld_heatmap(small_ld_matrix)
+    )
+    if backend == "matplotlib":
+        assert tick_labels(fig) == (names, names)
+
+
+@pytest.mark.parametrize("ids", [{"a", "b"}, frozenset("ab"), {"a": 0, "b": 1}])
+def test_both_heatmaps_reject_unordered_ids_before_conversion(ids):
+    matrix = pd.DataFrame(np.eye(2))
+    with pytest.raises(ValidationError, match="snp_ids.*ordered"):
+        LDHeatmapInput(matrix=matrix, snp_ids=ids)
+    with pytest.raises(ValidationError, match="snp_ids.*ordered"):
+        LDHeatmapPlotter().plot_ld_heatmap(matrix, snp_ids=ids)
 
 
 def test_heatmap_rejects_mismatched_snp_labels(small_ld_matrix):

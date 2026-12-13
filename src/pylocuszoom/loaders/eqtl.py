@@ -27,13 +27,15 @@ def _gtex_coordinates(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFram
         coordinates = (
             df["variant_id"]
             .astype("string")
-            .str.extract(r"^(?:chr)?([^_]+)_(\d+)_[^_]+_[^_]+_[^_]+$")
+            .str.extract(r"^([^_\s]+)_(\d+)_[^_]+_[^_]+_[^_]+$")
         )
         if coordinates.isna().any(axis=None):
             raise LoaderValidationError(
                 "GTEx variant_id must encode chromosome_position_ref_alt_build"
             )
         chrom = normalize_chrom_series(coordinates[0])
+        if chrom.eq("").any():
+            raise LoaderValidationError("GTEx variant_id is missing its chromosome")
         position = absolute_positions(
             coordinates[1], "variant_id", error_class=LoaderValidationError
         )
@@ -53,7 +55,8 @@ def _gtex_coordinates(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFram
                     raise LoaderValidationError(
                         f"GTEx variant_id conflicts with {name!r}"
                     )
-        df["chr"] = chrom
+        # The loader normalizes the chromosome once after the transform.
+        df["chr"] = coordinates[0]
         df["pos"] = position
     elif "pos" not in df.columns and "POS" in df.columns:
         df = df.rename(columns={"POS": "pos"})

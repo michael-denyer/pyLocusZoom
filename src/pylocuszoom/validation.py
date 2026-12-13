@@ -134,6 +134,7 @@ def resolve_column(
     parameter: str,
     optional_default: Optional[str] = None,
     frame: str = "the data",
+    missing_hint: str = "",
     error_class: Type[ValidationError] = ValidationError,
 ) -> Optional[str]:
     """Resolve a column the caller named, or None when the feature is off.
@@ -149,6 +150,7 @@ def resolve_column(
         parameter: The option that named the column, for the error message.
         optional_default: The canonical name that may be absent, if any.
         frame: What the frame is, for the error message.
+        missing_hint: Additional guidance when the named column is absent.
         error_class: Exception raised for a missing named column.
 
     Returns:
@@ -166,7 +168,7 @@ def resolve_column(
         return None
     raise error_class(
         f"{parameter}='{column}' names no column of {frame}. "
-        f"Available: {list(df.columns)}"
+        f"Available: {list(df.columns)}" + (f". {missing_hint}" if missing_hint else "")
     )
 
 

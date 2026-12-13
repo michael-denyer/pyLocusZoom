@@ -1,5 +1,7 @@
 """Tests for the fine-mapping result loaders."""
 
+from io import StringIO
+
 import pytest
 from pandas import isna
 from pandas.api.types import is_integer_dtype
@@ -11,6 +13,22 @@ from pylocuszoom.loaders import (
     load_susie,
 )
 from pylocuszoom.schemas import LoaderValidationError
+
+
+@pytest.mark.parametrize(
+    "loader,source,name",
+    [
+        (load_susie, "cs\tPIP\n1\t.9\n", "pos"),
+        (load_susie, "pos\tcs\n100\t1\n", "pip"),
+        (load_susie, "pos\tpip\tsnp\n100\t.2\t001\n", "rs"),
+        (load_susie, "pos\tpip\tnote\n100\t.2\t7\n", "note"),
+        (load_finemap, "position prob cs\n100 .2 1\n", "chr"),
+        (load_polyfun, "BP PIP SNP\n100 .2 001\n", "rs"),
+    ],
+)
+def test_credible_set_destination_cannot_claim_another_role(loader, source, name):
+    with pytest.raises(LoaderValidationError, match=name):
+        loader(StringIO(source), cs_col=name)
 
 
 class TestSuSiELoader:

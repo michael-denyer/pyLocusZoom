@@ -201,6 +201,9 @@ def _real_value(value: object) -> object:
 def parse_pvalues(values: pd.Series, *, allow_zero: bool) -> ParsedPValues:
     """Classify real values before any float conversion or logarithm."""
     nulls = int(values.isna().sum())
+    if isinstance(values.dtype, pd.CategoricalDtype):
+        # Inspect the actual values before numeric coercion can drop imaginary parts.
+        values = values.astype(object)
     if pd.api.types.is_complex_dtype(values):
         # pandas promotes an entire real column for a single complex entry.
         array = values.to_numpy()

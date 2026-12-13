@@ -13,6 +13,15 @@ from pylocuszoom.loaders import (
 class TestGTExEQTLLoader:
     """Tests for GTEx eQTL file loader."""
 
+    @pytest.mark.parametrize("chrom", ["chr", "CHR", "Chr", "chr ", " "])
+    def test_gtex_needs_chromosome_after_prefix(self, tmp_path, chrom):
+        path = tmp_path / "gtex.txt"
+        path.write_text(
+            f"variant_id\tgene_id\tpval_nominal\n{chrom}_101_A_G_b38\tGENE\t.1\n"
+        )
+        with pytest.raises(LoaderValidationError, match="variant_id.*chromosome"):
+            load_gtex_eqtl(path, gene="other")
+
     @pytest.mark.parametrize(
         "column,value", [("pos", 900), ("chr", "CHR2"), ("POS", 901)]
     )

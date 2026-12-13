@@ -1,6 +1,6 @@
 """The association panel: the scatter every regional figure is built around."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Optional
 
 import pandas as pd
@@ -109,6 +109,14 @@ class AssociationInput:
     lead_index: Optional[int]
     ld: LDConfig
     label: Optional[str]
+    ld_bins: Optional[pd.Series] = field(init=False, default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        """Validate only surviving rows, including after reference LD is added."""
+        if self.ld_col is not None:
+            # Categorical.map also visits categories removed by region selection.
+            bins = [get_ld_bin(value) for value in self.data[self.ld_col]]
+            object.__setattr__(self, "ld_bins", pd.Series(bins, index=self.data.index))
 
     @property
     def rs_col(self) -> Optional[str]:
@@ -125,7 +133,8 @@ class AssociationInput:
         """ID of the selected variant, shared by LD calculation and the heatmap."""
         if self.lead_index is None or self.rs_col is None:
             return None
-        return self.data.at[self.lead_index, self.rs_col]
+        value = self.data.at[self.lead_index, self.rs_col]
+        return None if pd.isna(value) else value
 
 
 @dataclass(frozen=True)
@@ -199,10 +208,9 @@ def _draw_association_points(
             ld_col=ld_col,
         )
     )
-    if ld_col is not None:
-        bins = df[ld_col].apply(get_ld_bin)
+    if source.ld_bins is not None:
         df = df.sort_values(ld_col, ascending=True, na_position="first")
-        bins = bins.loc[df.index]
+        bins = source.ld_bins.loc[df.index]
         palette = get_ld_color_palette()
         groups = ((df[bins == label], palette[label]) for label in bins.unique())
     else:
