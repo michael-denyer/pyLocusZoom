@@ -37,6 +37,27 @@ def test_plink_keeps_real_numbered_metadata(tmp_path):
     assert load_plink_assoc(path)["BP.1"].tolist() == [137]
 
 
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_plink_reads_nonseekable_streams(duplicate):
+    class Pipe(io.StringIO):
+        def seekable(self):
+            return False
+
+        def tell(self):
+            raise io.UnsupportedOperation("not seekable")
+
+        def seek(self, *args):
+            raise io.UnsupportedOperation("not seekable")
+
+    if duplicate:
+        with pytest.raises(LoaderValidationError, match="duplicate.*BP"):
+            load_plink_assoc(Pipe("CHR BP P SNP BP\n1 100 .1 001 137\n"))
+    else:
+        assert load_plink_assoc(Pipe("CHR BP P SNP\n1 100 .1 001\n"))[
+            "rs"
+        ].tolist() == ["001"]
+
+
 class TestPLINKLoader:
     """Tests for PLINK association file loader."""
 

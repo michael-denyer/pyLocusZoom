@@ -261,11 +261,11 @@ labels raise `ValidationError` before any cells are drawn. Sets and mappings
 cannot specify SNP order. For a positional matrix, only the caller can verify
 that the supplied sequence matches the data.
 
-To use unique display names on a standalone heatmap with two labelled axes,
-map each original ID to one name and pass
-`matrix.rename(index=names_by_id, columns=names_by_id)` without `snp_ids`.
-Keeping both axes lets the plotter align columns even when their order differs
-from the rows. Converting to an array first discards this information.
+To change the tick labels on a standalone heatmap, pass
+`display_names={"rs1": "A", "rs2": "B"}` for a matrix containing rs1 and rs2.
+Supply one unique, nonempty name per SNP. The plotter compares IDs as strings
+and applies the names after aligning the data. Keep both original axes and
+use the original SNP IDs for `lead_snp` and `highlight_snps`.
 
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 

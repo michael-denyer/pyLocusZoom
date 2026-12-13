@@ -31,6 +31,11 @@ def test_credible_set_destination_cannot_claim_another_role(loader, source, name
         loader(StringIO(source), cs_col=name)
 
 
+def test_polyfun_accepts_canonical_membership_column():
+    result = load_polyfun(StringIO("BP PIP cs\n100 0.1 1\n"))
+    assert result.to_dict("list") == {"pos": [100], "pip": [0.1], "cs": [1]}
+
+
 class TestSuSiELoader:
     """Tests for SuSiE file loader."""
 

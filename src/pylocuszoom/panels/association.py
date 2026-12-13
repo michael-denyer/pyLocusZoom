@@ -134,6 +134,8 @@ class AssociationInput:
         if self.lead_index is None or self.rs_col is None:
             return None
         value = self.data.at[self.lead_index, self.rs_col]
+        if not pd.api.types.is_scalar(value):
+            raise ValidationError("Expected one ID for the selected lead SNP")
         return None if pd.isna(value) else value
 
 

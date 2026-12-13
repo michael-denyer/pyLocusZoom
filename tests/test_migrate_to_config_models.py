@@ -72,6 +72,13 @@ def test_rebound_receiver_is_uncertain(tmp_path, capsys, rebind):
         ("p = Other()", "for item in items:\n    p = pl.LocusZoomPlotter()"),
         ("p = Other()", "if flag: p = pl.LocusZoomPlotter()"),
         ("pl = other", "if flag: import pylocuszoom as pl\np = pl.LocusZoomPlotter()"),
+        ("p = pl.LocusZoomPlotter()", "match items:\n    case [p]: pass"),
+        ("p = pl.LocusZoomPlotter()", "match items:\n    case [*p]: pass"),
+        ("p = pl.LocusZoomPlotter()", "match items:\n    case {**p}: pass"),
+        ("p = pl.LocusZoomPlotter()", "from elsewhere import *"),
+        ("p = pl.LocusZoomPlotter()", "del p"),
+        ("p = pl.LocusZoomPlotter()", "globals().update(p=Other())"),
+        ("p = Other()", "def reset():\n    global p\n    p = pl.LocusZoomPlotter()"),
     ],
 )
 def test_notebook_migrates_only_definite_plotters(tmp_path, capsys, initial, uncertain):
@@ -96,6 +103,41 @@ def test_notebook_migrates_only_definite_plotters(tmp_path, capsys, initial, unc
     first = path.read_bytes()
     rewrite_notebook(path)
     assert path.read_bytes() == first
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_migration_uses_the_binding_at_each_call_not_a_later_import(
+    tmp_path, capsys, split
+):
+    path = tmp_path / "order.ipynb"
+    call = "p.plot(data, chrom=1, figsize=(2,3))"
+    lines = [
+        "import other as pl",
+        "p = pl.LocusZoomPlotter()",
+        call,
+        "import pylocuszoom as pl",
+        "p = Other()",
+        "p = pl.LocusZoomPlotter()",
+        call,
+        "match items:\n    case [p]: pass",
+        call,
+        "p = pl.LocusZoomPlotter()",
+        call,
+    ]
+    sources = lines if split else [lines[0], "\n".join(lines[1:])]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in sources]),
+        path,
+    )
+    rewrite_notebook(path)
+    changed = [
+        line
+        for cell in nbformat.read(path, as_version=4).cells
+        for line in cell.source.splitlines()
+        if line.startswith("p.plot")
+    ]
+    assert [line == call for line in changed] == [True, False, True, False]
+    assert capsys.readouterr().err.count("skipped unresolved plot") == 2
 
 
 def test_notebook_rebinding_clears_the_previous_plotter(tmp_path, capsys):

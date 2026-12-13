@@ -34,11 +34,12 @@ from pathlib import Path
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
 from libcst.metadata import (
+    ExpressionContext,
+    ExpressionContextProvider,
+    ImportAssignment,
     MetadataWrapper,
     ParentNodeProvider,
     PositionProvider,
-    QualifiedNameProvider,
-    QualifiedNameSource,
     ScopeProvider,
 )
 
@@ -153,23 +154,98 @@ def _direct_binding(
     return isinstance(owner, (cst.Module, cst.FunctionDef, cst.ClassDef))
 
 
+class _Bindings:
+    """Track only bindings established so far, independently in each lexical scope."""
+
+    def __init__(self, wrapper: MetadataWrapper, previous: dict[str, str]):
+        self.parents = wrapper.resolve(ParentNodeProvider)
+        self.scopes = wrapper.resolve(ScopeProvider)
+        self.contexts = wrapper.resolve(ExpressionContextProvider)
+        self.module = self.scopes[wrapper.module]
+        # Only the module namespace survives into the next notebook cell.
+        self.names = {scope: {} for scope in set(self.scopes.values())}
+        self.names[self.module] = previous
+        self.writes = {}
+        for scope in self.names:
+            for binding in scope.assignments:
+                self.writes.setdefault(binding.node, []).append(binding)
+
+    def resolve(self, node: cst.CSTNode) -> str:
+        """Look up a name or dotted attribute at this point in source order."""
+        if not isinstance(node, (cst.Name, cst.Attribute)):
+            return ""
+        root, dot, rest = (get_full_name_for_node(node) or "").partition(".")
+        scope = self.scopes.get(node)
+        if scope is None or not root:
+            return ""
+        owners = {item.scope for item in scope[root]}
+        if len(owners) > 1:
+            return ""
+        owner = next(iter(owners), self.module)
+        known = self.names.get(owner, {}).get(root)
+        return known + dot + rest if known else ""
+
+    def observe(self, node: cst.CSTNode) -> None:
+        """Invalidate writes as they occur. A later import cannot prove an earlier call."""
+        for binding in self.writes.get(node, ()):
+            names = self.names[binding.scope]
+            names.pop(binding.name, None)
+            if (
+                isinstance(binding, ImportAssignment)
+                and self.scopes.get(node) is binding.scope
+                and _direct_binding(node, self.parents)
+            ):
+                matches = binding.get_qualified_names_for(binding.name)
+                if len(matches) == 1:
+                    names[binding.name] = next(iter(matches)).name
+
+        # ScopeProvider omits pattern captures and deletions. Dynamic namespace
+        # changes and wildcard imports cannot be narrowed to a particular name.
+        if isinstance(node, cst.ImportStar) or (
+            isinstance(node, cst.Call)
+            and isinstance(node.func, cst.Name)
+            and node.func.value in {"exec", "eval", "globals", "locals", "vars"}
+        ):
+            for names in self.names.values():
+                names.clear()
+        elif isinstance(node, cst.Name):
+            parent = self.parents[node]
+            if (
+                self.contexts.get(node) == ExpressionContext.DEL
+                or isinstance(parent, (cst.MatchAs, cst.MatchStar))
+                or (isinstance(parent, cst.MatchMapping) and parent.rest is node)
+            ):
+                for names in self.names.values():
+                    names.pop(node.value, None)
+
+    def constructor(self, node: cst.CSTNode) -> str:
+        return self.resolve(node.func if isinstance(node, cst.Call) else node)
+
+    def assign(self, statement: cst.Assign) -> None:
+        if not _direct_binding(statement, self.parents):
+            return
+        origin = self.constructor(statement.value)
+        if origin:
+            for item in statement.targets:
+                if isinstance(item.target, cst.Name):
+                    scope = self.scopes[item.target]
+                    self.names[scope][item.target.value] = origin
+
+
 class Rewriter(cst.CSTTransformer):
-    """Recognize constructors and simple assignments within their lexical scope."""
+    """Regroup calls only when the current bindings establish their owner."""
 
-    METADATA_DEPENDENCIES = (QualifiedNameProvider, PositionProvider, ScopeProvider)
+    METADATA_DEPENDENCIES = (PositionProvider,)
 
-    def __init__(
-        self,
-        location: str,
-        bindings: dict[str, str],
-        parents: Mapping[cst.CSTNode, cst.CSTNode],
-        reserved: set[str],
-    ) -> None:
+    def __init__(self, location: str, bindings: _Bindings, reserved: set[str]) -> None:
         self.location = location
         self.bindings = bindings
-        self.parents = parents
         self.reserved = reserved
         self.needed: set[str] = set()
+
+    def on_visit(self, node: cst.CSTNode) -> bool:
+        self.bindings.observe(node)
+        return super().on_visit(node)
 
     def _helper(self, model: str) -> str:
         """Use one collision-free spelling in the import and every nested call."""
@@ -182,63 +258,20 @@ class Rewriter(cst.CSTTransformer):
         self.needed.add(f"{model} as {alias}")
         return alias
 
-    def _name(self, node: cst.CSTNode, *, imported: bool = False) -> str:
-        matches = self.get_metadata(QualifiedNameProvider, node, set())
-        if len(matches) == 1:
-            match = next(iter(matches))
-            if imported:
-                if match.source != QualifiedNameSource.IMPORT:
-                    return ""
-                root = (get_full_name_for_node(node) or "").partition(".")[0]
-                scope = self.get_metadata(ScopeProvider, node)
-                origins = scope[root]
-                if len(origins) != 1 or not _direct_binding(
-                    next(iter(origins)).node, self.parents
-                ):
-                    return ""
-            return match.name
-        if matches:
-            return ""
-        # A previous notebook cell can supply a name missing in this cell.
-        name = get_full_name_for_node(node) or ""
-        root, dot, tail = name.partition(".")
-        return self.bindings.get(root, "") + dot + tail
-
-    def _constructor(self, node: cst.CSTNode) -> str:
-        if isinstance(node, cst.Call):
-            return self._name(node.func, imported=True)
-        if isinstance(node, cst.Name) and not self.get_metadata(
-            QualifiedNameProvider, node, set()
-        ):
-            return self.bindings.get(node.value, "")
-        return self.bindings.get(self._name(node), "")
-
     def leave_Assign(self, original: cst.Assign, updated: cst.Assign) -> cst.Assign:
-        for assignment in original.targets:
-            if isinstance(assignment.target, cst.Name):
-                name = self._name(assignment.target)
-                if name:
-                    scope = self.get_metadata(ScopeProvider, assignment.target)
-                    # A loop, annotation or conditional can bind the same name.
-                    # Source order alone cannot tell which value reaches a call.
-                    self.bindings[name] = (
-                        self._constructor(original.value)
-                        if len(scope[assignment.target.value]) == 1
-                        and _direct_binding(original, self.parents)
-                        else ""
-                    )
+        self.bindings.assign(original)
         return updated
 
     def leave_Call(self, original: cst.Call, updated: cst.Call) -> cst.Call:
         func = original.func
         if not isinstance(func, (cst.Name, cst.Attribute)):
             return updated
-        qualified = self._name(func, imported=True)
+        qualified = self.bindings.resolve(func)
         name = func.value if isinstance(func, cst.Name) else func.attr.value
         if qualified == "pylocuszoom.PanelInputs" or name == "PanelInputs":
             owners, known = _PANELS, qualified == "pylocuszoom.PanelInputs"
         elif isinstance(func, cst.Attribute):
-            receiver = self._constructor(func.value)
+            receiver = self.bindings.constructor(func.value)
             if name in ("plot", "plot_stacked") and "chrom" in _keywords(updated):
                 owners, known = _REGIONAL, receiver == "pylocuszoom.LocusZoomPlotter"
             elif name in GENOMEWIDE_METHODS:
@@ -327,6 +360,11 @@ def _add_import(module: cst.Module, names: set[str]) -> cst.Module:
     return module.with_changes(body=body)
 
 
+def _identifiers(source: str) -> set[str]:
+    """Include spellings even in opaque cells which may still bind Python names."""
+    return set(re.findall(r"\w+", source))
+
+
 def _rewrite_unit(
     source: str,
     location: str,
@@ -352,29 +390,9 @@ def _rewrite_unit(
                 bindings.clear()
             return source
         raise ValueError(f"{location}: {exc}") from exc
-    if notebook:
-        scope = wrapper.resolve(ScopeProvider)[wrapper.module]
-        # Even bindings outside simple assignments shadow earlier cells.
-        for assignment in scope.assignments:
-            bindings.pop(assignment.name, None)
-    parents = wrapper.resolve(ParentNodeProvider)
-    reserved = (
-        notebook_names
-        if notebook_names is not None
-        else set(re.findall(r"\w+", source))
-    )
-    rewriter = Rewriter(location, bindings, parents, reserved)
+    reserved = notebook_names if notebook_names is not None else _identifiers(source)
+    rewriter = Rewriter(location, _Bindings(wrapper, bindings), reserved)
     module = wrapper.visit(rewriter)
-    if notebook:
-        for assignment in scope.assignments:
-            if (
-                isinstance(assignment, cst.metadata.ImportAssignment)
-                and len(scope[assignment.name]) == 1
-                and _direct_binding(assignment.node, parents)
-            ):
-                name = assignment.name
-                matches = assignment.get_qualified_names_for(name)
-                bindings[name] = next(iter(matches)).name if len(matches) == 1 else ""
     if not rewriter.needed:
         return source
     result = _add_import(module, rewriter.needed).code
@@ -392,12 +410,11 @@ def _notebook(source: str, path: Path) -> str:
     nbformat.validate(nb, version=4)
     changed = False
     bindings: dict[str, str] = {}
-    # Reserve spellings even in opaque cells, which can still bind Python names.
     reserved = {
-        word
+        name
         for cell in nb.cells
         if cell.cell_type == "code"
-        for word in re.findall(r"\w+", cell.source)
+        for name in _identifiers(cell.source)
     }
     for index, cell in enumerate(nb.cells, 1):
         if cell.cell_type == "code":

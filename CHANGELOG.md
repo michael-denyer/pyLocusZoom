@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Standalone LD heatmaps accept a `display_names` mapping to label both axes without changing SNP identity, matrix order or highlights.
+
 ### Fixed
 
 - Forest, PheWAS and categorical Manhattan plots preserve caller columns whose names coincide with internal plotting fields.
 - Colocalization plots reject repeated rows at a shared coordinate before calculating a correlation. The overlap helper still returns all matching rows.
-- LD heatmaps reject unordered SNP IDs before conversion and check that IDs agree with labelled axes. For standalone display names on a labelled matrix, rename both axes with the same ID mapping so permuted columns stay aligned.
+- LD heatmaps reject unordered SNP IDs before conversion and check that IDs agree with labelled axes. Standalone plots with a labelled matrix now require `display_names` for custom labels.
 - Gene tracks respect exon parent IDs even when zooming hides the parent. They warn once when exons match no gene. UCSC transcripts on opposite strands or at disjoint loci stay separate, and UCSC no longer returns exons for loci its biotype filter removed. GTF and reference annotations retain parent IDs. BED, BioMart and the annotation cache preserve text such as `001` and `NA`. Empty cached results keep the same coordinate types. Older cache entries are refreshed on demand.
 - Each PLINK calculation uses its own subdirectory under `working_dir` so repeated or concurrent runs cannot reuse another run's files.
 - Regional plots keep each panel's lead, labels and LD colours together through filtering and liftover. A missing reference lead warns once for the affected panel. A single overlapping SNP now skips the regional heatmap without reserving an empty axis.

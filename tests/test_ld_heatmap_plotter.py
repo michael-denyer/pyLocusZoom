@@ -427,18 +427,55 @@ def test_display_names_preserve_snp_pairs_on_both_axes(small_ld_matrix, backend)
     names = ["GENE_A", "GENE_B", "GENE_C"]
     plotter = LDHeatmapPlotter(backend=backend)
     shuffled = small_ld_matrix.iloc[:, [1, 0, 2]]
-    with pytest.raises(ValidationError, match=r"plot_ld_heatmap.*rename"):
+    with pytest.raises(ValidationError, match=r"plot_ld_heatmap.*display_names"):
         plotter.plot_ld_heatmap(shuffled, snp_ids=names)
 
     mapping = dict(zip(shuffled.index, names))
-    renamed = shuffled.rename(index=mapping, columns=mapping)
-    fig = plotter.plot_ld_heatmap(renamed, snp_ids=names)
+    fig = plotter.plot_ld_heatmap(shuffled, display_names=mapping)
     probe = PROBES[backend]
     assert probe.ld_cells(fig) == probe.ld_cells(
         plotter.plot_ld_heatmap(small_ld_matrix)
     )
-    if backend == "matplotlib":
-        assert tick_labels(fig) == (names, names)
+    assert probe.xticks(fig)[1] == names
+    assert probe.ytick_labels(fig) == names
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_numeric_csv_display_names_cannot_move_the_lead_or_cells(backend):
+    matrix = pd.DataFrame(
+        [[0.1, 1, 0.9], [1, 0.1, 0.3], [0.3, 0.9, 1]],
+        index=[101, 202, 303],
+        columns=["202", "101", "303"],
+    )
+    plotter = LDHeatmapPlotter(backend=backend)
+    fig = plotter.plot_ld_heatmap(
+        matrix, display_names={101: "202", 202: "101", 303: "303"}, lead_snp="101"
+    )
+    probe = PROBES[backend]
+    assert probe.xticks(fig)[1] == ["202", "101", "303"]
+    assert probe.ytick_labels(fig) == ["202", "101", "303"]
+    assert [v for _, _, v in probe.ld_cells(fig)] == [1, 0.1, 1, 0.9, 0.3, 1]
+    reference = plotter.plot_ld_heatmap(matrix, lead_snp="101")
+    assert probe.boxes(fig) == probe.boxes(reference)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["a", "b"],
+        {"a": "X"},
+        {"a": "X", "c": "Y"},
+        {"a": "X", "b": "X"},
+        {"a": "X", "b": ""},
+        {"a": "X", "b": None},
+        {1: "X", "1": "Y"},
+    ],
+)
+def test_ambiguous_display_names_are_rejected(names):
+    with pytest.raises(ValidationError, match="display_names"):
+        LDHeatmapPlotter().plot_ld_heatmap(
+            np.eye(2), snp_ids=["a", "b"], display_names=names
+        )
 
 
 @pytest.mark.parametrize("ids", [{"a", "b"}, frozenset("ab"), {"a": 0, "b": 1}])

@@ -42,6 +42,29 @@ def _snp_labels(axis: Iterable, name: str) -> pd.Index:
     return labels
 
 
+def heatmap_tick_labels(
+    snp_ids: List[str], display_names: Optional[Mapping[str | int, str]]
+) -> List[str]:
+    """Resolve tick text by SNP ID after aligning the matrix and its axes."""
+    if display_names is None:
+        return snp_ids
+    if not isinstance(display_names, Mapping):
+        raise ValidationError("display_names must map each SNP ID to a name")
+    keys = list(display_names)
+    ids = _snp_labels(keys, "display_names keys")
+    if set(ids) != set(snp_ids):
+        raise ValidationError("display_names keys must match the matrix SNP IDs")
+    by_id = {snp: display_names[key] for snp, key in zip(ids, keys, strict=True)}
+    labels = [by_id[snp] for snp in snp_ids]
+    if any(not isinstance(label, str) or not label.strip() for label in labels) or len(
+        set(labels)
+    ) != len(labels):
+        raise ValidationError(
+            "display_names must give each SNP a unique, nonempty name"
+        )
+    return labels
+
+
 def _positional(axis: pd.Index) -> bool:
     """Report whether an axis is the unnamed default 0..n-1 RangeIndex."""
     return (
@@ -97,7 +120,7 @@ def prepare_ld_matrix(
     if labels is not None and not labels.equals(supplied):
         raise ValidationError(
             "snp_ids must match the LD matrix SNP labels in row order. To label a "
-            "plot_ld_heatmap figure with other names, rename both labelled axes "
-            "with matrix.rename(index=names_by_id, columns=names_by_id)."
+            "plot_ld_heatmap figure with other names, pass display_names as a "
+            "mapping from SNP IDs to tick labels."
         )
     return data, supplied.tolist()

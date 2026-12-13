@@ -159,6 +159,7 @@ _POLYFUN_SPEC = LoaderSpec(
         "SNP": "rs",
         "CHR": "chr",
         "CREDIBLE_SET": "cs_col",
+        "cs": "cs_col",
     },
     transform=_polyfun_cs,
     schema=FINEMAPPING_LOAD,
