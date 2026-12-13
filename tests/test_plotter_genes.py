@@ -122,6 +122,26 @@ class TestSuppliedExons:
         ]
         assert bands == [(50, 80, -0.05), (140, 290, 0.3)]
 
+    @pytest.mark.parametrize(
+        "start,end,shown", [(270.0, 280.0, "270-280"), (270.5, 280.0, "270.5-280")]
+    )
+    def test_unmatched_exon_coordinates_print_as_supplied(
+        self, genes, start, end, shown
+    ):
+        exons = pd.DataFrame(
+            {
+                "chr": ["1"],
+                "gene_name": ["same"],
+                "gene_id": ["other"],
+                "start": [start],
+                "end": [end],
+            }
+        )
+        with pytest.warns(UserWarning, match="exons_df") as caught:
+            self._bands("matplotlib", genes, exons)
+
+        assert any(f"including {shown} for" in str(w.message) for w in caught)
+
     def test_malformed_exons_raise_naming_the_frame(
         self, small_regional_gwas_df, sample_genes_df
     ):

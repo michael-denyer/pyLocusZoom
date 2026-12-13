@@ -51,6 +51,11 @@ def _text(record: Any, column: str) -> str:
     return "" if pd.isna(value) else str(value)
 
 
+def _position(value: Any) -> Any:
+    """Return a whole-number coordinate as an int, and any other value unchanged."""
+    return int(value) if float(value).is_integer() else value
+
+
 def _gene_rows(
     genes: pd.DataFrame, exons: Optional[pd.DataFrame], region: RegionConfig
 ) -> list[_GeneRow]:
@@ -87,9 +92,10 @@ def _gene_rows(
         matches = [
             i for i in candidates if rows[i].contains_exon(exon.start, exon.end, strand)
         ]
+        span = f"{_position(exon.start)}-{_position(exon.end)}"
         if len(matches) > 1:
             raise ValidationError(
-                f"exons_df: exon {exon.start}-{exon.end} matches multiple genes "
+                f"exons_df: exon {span} matches multiple genes "
                 f"named {name!r}. Supply a unique gene_id in both frames."
             )
         if matches:
@@ -97,7 +103,7 @@ def _gene_rows(
                 (max(int(exon.start), region.start), min(int(exon.end), region.end))
             )
         else:
-            unmatched.append(f"{exon.start}-{exon.end} for {parent or name!r}")
+            unmatched.append(f"{span} for {parent or name!r}")
     if unmatched:
         warnings.warn(
             f"exons_df: no gene in genes_df matches {len(unmatched)} exon(s), "
