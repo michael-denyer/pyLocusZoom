@@ -88,6 +88,9 @@ class StatsPlotter:
         Returns:
             Figure object (type depends on backend).
 
+        Raises:
+            ValidationError: If the threshold is outside (0, 1].
+
         Example:
             >>> fig = plotter.plot_phewas(
             ...     phewas_df,

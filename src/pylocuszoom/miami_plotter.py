@@ -124,8 +124,8 @@ class MiamiPlotter:
             ValidationError: If either frame is empty or lacks a configured
                 column, or ``rs_col`` when given, or if the plotter's species
                 has no chromosome order and ``config.custom_chrom_order`` is
-                not set, or if a highlight region starts before position 1 or
-                after its own end.
+                not set, if a highlight region starts before position 1 or
+                after its own end, or if a threshold is outside (0, 1].
 
         Example:
             >>> fig = plotter.plot_miami(

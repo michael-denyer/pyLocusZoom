@@ -250,8 +250,8 @@ class LocusZoomPlotter:
 
         Raises:
             ValidationError: On an invalid region or a contradictory config,
-                a missing required GWAS column, or when no SNP in the region
-                lifts to the target build.
+                a missing required GWAS column, a threshold outside (0, 1],
+                or when no SNP in the region lifts to the target build.
             pylocuszoom.exceptions.PlinkError: When PLINK itself fails
                 (not found, timeout, non-zero exit, corrupt ``.bed``, missing
                 output). LD that cannot colour the panel, because PLINK found
@@ -330,7 +330,8 @@ class LocusZoomPlotter:
 
         Raises:
             ValidationError: If ``gwas_dfs`` is empty, a per-panel list has a
-                different length, or a panel computes LD without a lead.
+                different length, a panel computes LD without a lead, or a
+                threshold is outside (0, 1].
 
         Example:
             >>> fig = plotter.plot_stacked(

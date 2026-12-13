@@ -1894,7 +1894,7 @@ requires-dist = [
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.0.0" },
     { name = "requests", specifier = ">=2.25.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.1.0" },
-    { name = "scipy" },
+    { name = "scipy", specifier = ">=1.9.2" },
     { name = "tqdm", specifier = ">=4.60.0" },
 ]
 provides-extras = ["dev", "spark", "all"]

@@ -7,6 +7,7 @@ from pylocuszoom._gene_cache import load_annotations, save_annotations
 from pylocuszoom._gene_source import EXON_COLUMNS, GENE_COLUMNS, GeneAnnotations
 from pylocuszoom.ensembl import ensembl_source
 from pylocuszoom.reference_genes import get_genes_for_build
+from tests.reference_mocks import ok_response
 
 
 def test_null_text_and_exon_strand_match_on_a_cache_hit(tmp_path, monkeypatch):
@@ -25,11 +26,12 @@ def test_null_text_and_exon_strand_match_on_a_cache_hit(tmp_path, monkeypatch):
     ]
     source = ensembl_source("human")
     monkeypatch.setattr(
-        "pylocuszoom.ensembl.request_json", lambda *args, **kwargs: features
+        "pylocuszoom._http.requests.get",
+        lambda *args, **kwargs: ok_response(features),
     )
     first = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)
     monkeypatch.setattr(
-        "pylocuszoom.ensembl.request_json",
+        "pylocuszoom._http.requests.get",
         lambda *args, **kwargs: pytest.fail("cache missed"),
     )
     second = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)

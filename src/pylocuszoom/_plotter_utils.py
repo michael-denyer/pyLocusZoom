@@ -47,6 +47,9 @@ def resolve_threshold(
 
     Returns:
         The p-value to draw the line at, or None to draw no line.
+
+    Raises:
+        ValidationError: If the chosen threshold is outside (0, 1].
     """
     if isinstance(supplied, _Unset):
         supplied, parameter = plotter_default, default_parameter
