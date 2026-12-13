@@ -257,7 +257,9 @@ only one named axis, explicit IDs must match it and the other axis keeps
 its order. For an unlabelled matrix the supplied IDs define the order.
 When `snp_ids` is omitted, the standalone plot uses the row index and aligns
 columns with matching labels, including permuted row numbers. Conflicting
-labels raise `ValidationError` before any cells are drawn.
+labels raise `ValidationError` before any cells are drawn. To show other
+names, such as gene symbols, pass `matrix.to_numpy()` with those names as
+`snp_ids`.
 
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 

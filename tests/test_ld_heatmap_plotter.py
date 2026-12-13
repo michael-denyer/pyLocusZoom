@@ -422,6 +422,15 @@ def test_heatmap_accepts_numeric_ids_read_from_csv(small_ld_matrix, tmp_path):
     np.testing.assert_allclose(actual, expected, equal_nan=True)
 
 
+def test_display_names_need_the_values_not_the_labelled_frame(small_ld_matrix):
+    names = ["GENE_A", "GENE_B", "GENE_C"]
+    with pytest.raises(ValidationError, match=r"to_numpy\(\)"):
+        LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix, snp_ids=names)
+
+    fig = LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix.to_numpy(), snp_ids=names)
+    assert tick_labels(fig) == (names, names)
+
+
 def test_heatmap_rejects_mismatched_snp_labels(small_ld_matrix):
     matrix = small_ld_matrix.rename(columns={"rs1": "unknown"})
     with pytest.raises(ValidationError):
