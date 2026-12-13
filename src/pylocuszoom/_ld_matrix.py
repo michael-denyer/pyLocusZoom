@@ -10,7 +10,16 @@ from .exceptions import ValidationError
 
 
 def _snp_labels(axis: Iterable, name: str) -> pd.Index:
-    """CSV integer row IDs and text column IDs must compare the same way."""
+    """Return an axis as unique, nonempty SNP ID strings.
+
+    Args:
+        axis: Ordered sequence of SNP IDs, such as a matrix index.
+        name: What the axis is, for the error message.
+
+    Raises:
+        ValidationError: If the axis is not an ordered sequence of unique,
+            nonempty, non-null IDs.
+    """
     if not pd.api.types.is_list_like(axis, allow_sets=False) or isinstance(
         axis, (Mapping, pd.DataFrame)
     ):
@@ -29,7 +38,7 @@ def _snp_labels(axis: Iterable, name: str) -> pd.Index:
 
 
 def _positional(axis: pd.Index) -> bool:
-    """An explicit integer ID index can have the same values as a default axis."""
+    """Report whether an axis is the unnamed default 0..n-1 RangeIndex."""
     return (
         isinstance(axis, pd.RangeIndex)
         and axis.name is None
