@@ -118,7 +118,7 @@ def render_figure(backend: PlotBackend, plan: FigurePlan) -> Any:
         raise ValidationError(
             f"Backend returned {len(axes)} axes for {len(plan.panels)} panels"
         )
-    for ax, panel in zip(axes, plan.panels, strict=True):
+    for ax, panel in zip(axes, plan.panels):
         panel.draw(backend, ax)
 
     # The label goes on before the tick format: plotly writes layout keys in
