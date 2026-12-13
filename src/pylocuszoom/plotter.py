@@ -544,7 +544,7 @@ class LocusZoomPlotter:
             )
             panels.append(
                 AssociationPanel(
-                    source=request if enriched is None else enriched,
+                    prepared=request if enriched is None else enriched,
                     region=region,
                     display=display,
                     genomewide_threshold=threshold,

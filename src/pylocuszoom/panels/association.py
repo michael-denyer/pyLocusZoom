@@ -132,7 +132,7 @@ class AssociationInput:
 class AssociationPanel:
     """One prepared association input and its presentation policy."""
 
-    source: AssociationInput
+    prepared: AssociationInput
     region: RegionConfig
     height: float
     display: DisplayConfig
@@ -142,10 +142,10 @@ class AssociationPanel:
 
     def draw(self, backend: PlotBackend, ax: Any) -> None:
         """Draw the association scatter with its axes, overlay, and legends."""
-        source = self.source
-        df = source.data
+        prepared = self.prepared
+        df = prepared.data
         start, end = self.region.start, self.region.end
-        _draw_association_points(backend, ax, source)
+        _draw_association_points(backend, ax, prepared)
         add_significance_line(
             backend, ax, self.genomewide_threshold, alpha=REGIONAL_LINE_ALPHA
         )
@@ -157,7 +157,7 @@ class AssociationPanel:
 
         if (
             self.display.snp_labels
-            and source.rs_col is not None
+            and prepared.rs_col is not None
             and self.display.label_top_n > 0
             and not df.empty
             and isinstance(backend, SupportsSNPLabels)
@@ -167,21 +167,21 @@ class AssociationPanel:
                 select_label_candidates(
                     df,
                     pos_col=Canonical.POS,
-                    lead_index=source.lead_index,
+                    lead_index=prepared.lead_index,
                     region_span=end - start,
                 ),
                 pos_col=Canonical.POS,
                 neglog10p_col="neglog10p",
-                rs_col=source.rs_col,
+                rs_col=prepared.rs_col,
                 label_top_n=self.display.label_top_n,
             )
 
         if self.recomb_df is not None and not self.recomb_df.empty:
             render_recombination_overlay(backend, ax, self.recomb_df, start, end)
 
-        if source.label:
-            backend.add_panel_label(ax, source.label)
-        if self.add_ld_legend and source.ld_col is not None:
+        if prepared.label:
+            backend.add_panel_label(ax, prepared.label)
+        if self.add_ld_legend and prepared.ld_col is not None:
             backend.add_legend(ax, ld_legend_entries(), title=LD_LEGEND_TITLE)
 
 
