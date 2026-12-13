@@ -100,9 +100,9 @@ def _gene_rows(
             unmatched.append(f"{exon.start}-{exon.end} for {parent or name!r}")
     if unmatched:
         warnings.warn(
-            f"exons_df: {len(unmatched)} exons match no gene in genes_df and are "
-            f"not drawn, including {unmatched[0]}. Match gene_id, or gene_name "
-            "with a containing span and the same strand.",
+            f"exons_df: no gene in genes_df matches {len(unmatched)} exon(s), "
+            f"including {unmatched[0]}, so they are not drawn. Match gene_id, "
+            "or gene_name with a containing span and the same strand.",
             UserWarning,
             stacklevel=6,
         )

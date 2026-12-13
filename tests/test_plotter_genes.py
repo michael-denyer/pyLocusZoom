@@ -95,7 +95,9 @@ class TestSuppliedExons:
         exons = genes.iloc[:2].assign(
             gene_id=[pd.NA, "other"], start=[141, 270], end=[145, 280]
         )
-        assert self._bands(backend, genes, exons) == [
+        with pytest.warns(UserWarning, match="matches 1 exon.*270-280 for 'other'"):
+            bands = self._bands(backend, genes, exons)
+        assert bands == [
             (140, 290, 0.3),
             (141, 145, -0.05),
         ]
@@ -110,13 +112,13 @@ class TestSuppliedExons:
                 "end": [80, 280, 120],
             }
         )
-        with pytest.warns(UserWarning, match="2 exons") as caught:
+        with pytest.warns(UserWarning, match="exons_df") as caught:
             bands = self._bands("matplotlib", genes, exons)
 
         assert [str(w.message) for w in caught if "exons_df" in str(w.message)] == [
-            "exons_df: 2 exons match no gene in genes_df and are not drawn, "
-            "including 270-280 for 'other'. Match gene_id, or gene_name with a "
-            "containing span and the same strand."
+            "exons_df: no gene in genes_df matches 2 exon(s), including 270-280 "
+            "for 'other', so they are not drawn. Match gene_id, or gene_name with "
+            "a containing span and the same strand."
         ]
         assert bands == [(50, 80, -0.05), (140, 290, 0.3)]
 
