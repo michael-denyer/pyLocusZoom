@@ -16,7 +16,7 @@ import pandas as pd
 
 from ._figure import FigurePlan, render_figure
 from ._ld_enrichment import enrich_with_ld
-from ._liftover import CoordinateLifter, lift_window
+from ._liftover import CoordinateLifter, PanelLiftInput, lift_window
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
     UNSET,
@@ -387,7 +387,7 @@ class LocusZoomPlotter:
             return region, [source.prepare() for source in sources]
 
         window = lift_window(
-            ((source.data, source.ld.lead_pos) for source in sources),
+            (PanelLiftInput(source.data, source.ld.lead_pos) for source in sources),
             chrom=region.chrom,
             start=region.start,
             end=region.end,

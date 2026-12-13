@@ -20,7 +20,16 @@ from enum import Enum
 from functools import lru_cache
 from numbers import Real
 from pathlib import Path
-from typing import BinaryIO, List, Optional, Protocol, Tuple, Union, runtime_checkable
+from typing import (
+    BinaryIO,
+    List,
+    NamedTuple,
+    Optional,
+    Protocol,
+    Tuple,
+    Union,
+    runtime_checkable,
+)
 
 import pandas as pd
 
@@ -478,7 +487,17 @@ class LiftedPanel:
 
 @dataclass(frozen=True)
 class LiftedWindow:
-    """One shared target window with a result for each panel, in input order."""
+    """One shared target window with a result for each panel, in input order.
+
+    Attributes:
+        start: Window start in the target build, keeping each panel's source
+            margin before its first lifted SNP, across all panels.
+        end: Window end in the target build, keeping each panel's source
+            margin after its last lifted SNP, across all panels.
+        panels: Each panel's lift and lead outcome, in input order.
+        notes: Sentences the caller should pass on to the user, such as a
+            region rearranged between builds.
+    """
 
     start: int
     end: int
@@ -486,8 +505,15 @@ class LiftedWindow:
     notes: tuple[str, ...]
 
 
+class PanelLiftInput(NamedTuple):
+    """One panel's selected frame and the source-build lead to lift with it."""
+
+    frame: pd.DataFrame
+    lead_pos: Optional[int]
+
+
 def lift_window(
-    panels: Iterable[tuple[pd.DataFrame, Optional[int]]],
+    panels: Iterable[PanelLiftInput],
     *,
     chrom: Union[int, str],
     start: int,
@@ -500,6 +526,18 @@ def lift_window(
     Frames have canonical positions and unique local row keys. The requested
     bounds need not lift themselves. Preserve each panel's margins around its
     surviving SNPs and take the union for the figure.
+
+    Args:
+        panels: One ``(frame, lead_pos)`` pair per panel, in source-build
+            coordinates; ``lead_pos`` is None for no requested lead.
+        chrom: Chromosome of the region.
+        start: Source-build region start.
+        end: Source-build region end.
+        lifter: Lifter from the source build to the target build.
+        build: Target build, used for its chromosome renames and in messages.
+
+    Returns:
+        The shared target window and one lift per panel.
 
     Raises:
         ValidationError: If no SNP of a panel's region lifts.
