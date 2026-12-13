@@ -57,7 +57,7 @@ def test_round_off_at_the_r_squared_bounds_keeps_the_edge_bin(value, label):
 
 @pytest.mark.parametrize("value", [1 + 2e-6, -2e-6])
 def test_r_squared_just_past_the_round_off_tolerance_is_rejected(value):
-    with pytest.raises(pylocuszoom.ValidationError, match="R²"):
+    with pytest.raises(pylocuszoom.ValidationError, match="R².*1e-06 of round-off"):
         get_ld_bin(value)
 
 

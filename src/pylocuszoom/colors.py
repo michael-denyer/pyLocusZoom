@@ -181,7 +181,10 @@ def _find_ld_bin(r2: float) -> LDBin:
         or not isinstance(r2, Real)
         or not -_R2_ROUND_OFF <= r2 <= 1 + _R2_ROUND_OFF
     ):
-        raise ValidationError(f"LD R² must be a real number in [0, 1], got {r2!r}")
+        raise ValidationError(
+            f"LD R² must be a real number in [0, 1], allowing {_R2_ROUND_OFF:g} "
+            f"of round-off, got {r2!r}"
+        )
     return _first_at_or_above(r2, LD_BINS, "threshold")
 
 
@@ -197,7 +200,8 @@ def get_ld_color(r2: Optional[float]) -> str:
     - NA: grey
 
     Args:
-        r2: R² value between 0 and 1, or NaN for missing LD.
+        r2: R² value between 0 and 1, allowing 1e-6 of round-off, or NaN
+            for missing LD.
 
     Returns:
         Hex color code string.
@@ -219,7 +223,8 @@ def get_ld_bin(r2: Optional[float]) -> str:
     """Get LD bin label for categorical coloring.
 
     Args:
-        r2: R² value between 0 and 1, or NaN for missing LD.
+        r2: R² value between 0 and 1, allowing 1e-6 of round-off, or NaN
+            for missing LD.
 
     Returns:
         Bin label string (e.g., "0.8 - 1.0" or "NA").
