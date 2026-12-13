@@ -424,7 +424,7 @@ def test_heatmap_accepts_numeric_ids_read_from_csv(small_ld_matrix, tmp_path):
 
 def test_display_names_need_the_values_not_the_labelled_frame(small_ld_matrix):
     names = ["GENE_A", "GENE_B", "GENE_C"]
-    with pytest.raises(ValidationError, match=r"to_numpy\(\)"):
+    with pytest.raises(ValidationError, match=r"plot_ld_heatmap.*to_numpy\(\)"):
         LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix, snp_ids=names)
 
     fig = LDHeatmapPlotter().plot_ld_heatmap(small_ld_matrix.to_numpy(), snp_ids=names)

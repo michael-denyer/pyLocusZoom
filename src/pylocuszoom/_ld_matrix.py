@@ -91,7 +91,8 @@ def prepare_ld_matrix(
         )
     if labels is not None and not labels.equals(supplied):
         raise ValidationError(
-            "snp_ids must match the LD matrix SNP labels in row order. To show "
-            "other names, pass matrix.to_numpy() with those names as snp_ids."
+            "snp_ids must match the LD matrix SNP labels in row order. To label a "
+            "plot_ld_heatmap figure with other names, pass matrix.to_numpy() with "
+            "those names as snp_ids."
         )
     return data, supplied.tolist()
