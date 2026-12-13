@@ -76,7 +76,7 @@ class FigurePlan:
     top: float = 0.95
     hspace: Optional[float] = 0.08
 
-    def row_count(self) -> int:
+    def validated_row_count(self) -> int:
         """Check the grid and its ratios before allocating any axes."""
         if not self.panels:
             raise ValidationError("Figure plan must contain at least one panel")
@@ -155,7 +155,7 @@ def render_figure(backend: PlotBackend, plan: FigurePlan) -> Any:
 
 def _create_figure(backend: PlotBackend, plan: FigurePlan) -> Tuple[Any, List[Any]]:
     """Create a vertical stack for a one-column plan, or a grid."""
-    n_rows = plan.row_count()
+    n_rows = plan.validated_row_count()
     if plan.n_cols == 1:
         return backend.create_figure(
             height_ratios=plan.height_ratios or [1.0] * n_rows,
