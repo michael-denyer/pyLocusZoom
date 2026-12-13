@@ -1337,6 +1337,8 @@ eqtl_df = load_eqtl_catalogue("eqtl_results.tsv", gene="TP53")
 **Output columns:** `pos`, `p_value`, `gene`, `effect_size`, and `chr` when supplied.
 GTEx variant IDs provide both chromosome and absolute position. A file carrying
 only relative `tss_distance` is rejected because it does not locate a variant.
+If the file also supplies `chr`, `pos` or `POS`, these coordinates must agree
+with the variant ID before gene filtering. `CHR1` and `1` count as the same chromosome.
 The GTEx `gene` filter searches all available identifiers by literal,
 case-insensitive substring. The output keeps an existing `gene` column.
 Otherwise the first available column in the order `gene_id`, `gene_name`,
@@ -1749,6 +1751,8 @@ each platform. A CanFam3.1 or FelCat9 plot caches under `ucsc/canFam3/` or
 `ucsc/felCat9/`, not under `ensembl/`. Each entry atomically publishes one ZIP containing both gene and exon CSVs.
 Older separate CSV pairs become cache misses and are fetched again; clearing the
 cache removes both formats. The returned count is files removed, one per new entry.
+Gene and exon identifiers keep leading zeros and literal names such as `NA`.
+Missing annotation text is returned as an empty string on both fresh and cached reads.
 
 ```python
 # Clear cache when needed

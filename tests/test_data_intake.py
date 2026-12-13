@@ -19,6 +19,16 @@ from tests.strategies import gwas_dataframes
 BAD_PVALUES = [1e-6, None, 0.0, -0.1, 1.5, 1e-320]
 
 
+@pytest.mark.parametrize("family", ["regional", "genome-wide", "qq", "eqtl"])
+@pytest.mark.filterwarnings("error")
+def test_non_real_pvalues_do_not_contribute_real_heights(family):
+    frame = pd.DataFrame({"p": [0.01 + 0.1j, 0.02 + 0.3j]})
+    assert prepare_pvalue_data(frame, "p", family).empty
+    frame["p"] = pd.Series([0.01 + 0.1j, "0.001"], dtype=object)
+    result = prepare_pvalue_data(frame, "p", family)
+    assert result["neglog10p"].tolist() == [3.0]
+
+
 def _bad_pvalue_frame(p_col: str = "p_value") -> pd.DataFrame:
     return pd.DataFrame(
         {

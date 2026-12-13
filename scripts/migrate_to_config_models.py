@@ -142,7 +142,7 @@ _COLOC = _owners({"config": ("ColocConfig", COLOC)})
 class Rewriter(cst.CSTTransformer):
     """Recognize constructors and simple assignments within their lexical scope."""
 
-    METADATA_DEPENDENCIES = (QualifiedNameProvider, PositionProvider)
+    METADATA_DEPENDENCIES = (QualifiedNameProvider, PositionProvider, ScopeProvider)
 
     def __init__(self, location: str, bindings: dict[str, str]) -> None:
         self.location = location
@@ -177,7 +177,14 @@ class Rewriter(cst.CSTTransformer):
             if isinstance(assignment.target, cst.Name):
                 name = self._name(assignment.target)
                 if name:
-                    self.bindings[name] = self._constructor(original.value)
+                    scope = self.get_metadata(ScopeProvider, assignment.target)
+                    # A loop, annotation or conditional can bind the same name.
+                    # Source order alone cannot tell which value reaches a call.
+                    self.bindings[name] = (
+                        self._constructor(original.value)
+                        if len(scope[assignment.target.value]) == 1
+                        else ""
+                    )
         return updated
 
     def leave_Call(self, original: cst.Call, updated: cst.Call) -> cst.Call:
@@ -323,12 +330,19 @@ def _rewrite_unit(
             # A notebook magic or incomplete documentation snippet is opaque.
             return source
         raise ValueError(f"{location}: {exc}") from exc
+    if notebook:
+        scope = wrapper.resolve(ScopeProvider)[wrapper.module]
+        # Even bindings outside simple assignments shadow earlier cells.
+        for assignment in scope.assignments:
+            bindings.pop(assignment.name, None)
     rewriter = Rewriter(location, bindings)
     module = wrapper.visit(rewriter)
     if notebook:
-        scope = wrapper.resolve(ScopeProvider)[wrapper.module]
         for assignment in scope.assignments:
-            if isinstance(assignment, cst.metadata.ImportAssignment):
+            if (
+                isinstance(assignment, cst.metadata.ImportAssignment)
+                and len(scope[assignment.name]) == 1
+            ):
                 name = assignment.name
                 matches = assignment.get_qualified_names_for(name)
                 bindings[name] = next(iter(matches)).name if len(matches) == 1 else ""

@@ -40,10 +40,18 @@ def test_phewas_rejects_an_ambiguous_effect_column():
         StatsPlotter().plot_phewas(frame, "rs1", effect_col="beta")
 
 
-def test_phewas_invalid_probability_names_the_source_column():
-    frame = pd.DataFrame({"phenotype": ["A"], "_marker": [1.5]})
-    with pytest.raises(PheWASValidationError, match="Column '_marker'"):
-        StatsPlotter().plot_phewas(frame, "rs1", p_col="_marker")
+@pytest.mark.parametrize("column", ["_marker", "p{raw}", "{}"])
+def test_phewas_invalid_probability_names_the_source_column(column):
+    frame = pd.DataFrame({"phenotype": ["A"], column: [1.5]})
+    with pytest.raises(PheWASValidationError) as caught:
+        StatsPlotter().plot_phewas(frame, "rs1", p_col=column)
+    assert f"Column '{column}'" in str(caught.value)
+
+
+def test_phewas_ignores_unrelated_column_with_none_label():
+    frame = pd.DataFrame({"phenotype": ["A"], "p_value": [0.05], None: [-17]})
+    fig = StatsPlotter().plot_phewas(frame, "rs1")
+    assert PROBES["matplotlib"].ytick_labels(fig) == ["A"]
 
 
 def test_phewas_contract_valid():

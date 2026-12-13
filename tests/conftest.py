@@ -450,12 +450,15 @@ def fake_plink(tmp_path):
         bfile.with_suffix(suffix).write_bytes(b"")
 
     def plink_writes(ld_body, returncode=0, stderr="", *, snplist=None):
-        """Supply a fixed snplist or derive it from the run's actual extract file."""
+        """Allow an LD response per lead and a snplist derived from the extract."""
 
         def fake_run(cmd, **kwargs):
             out_prefix = cmd[cmd.index("--out") + 1]
             if ld_body is not None:
-                pathlib.Path(f"{out_prefix}.ld").write_text(ld_body)
+                body = ld_body
+                if isinstance(body, dict):
+                    body = body[cmd[cmd.index("--ld-snp") + 1]]
+                pathlib.Path(f"{out_prefix}.ld").write_text(body)
             if snplist is not None:
                 ids = snplist
                 if callable(snplist):

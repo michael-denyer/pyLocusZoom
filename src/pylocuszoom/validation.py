@@ -234,7 +234,11 @@ def _value_errors(df: pd.DataFrame, spec: ColumnSpec) -> List[str]:
     for rule in spec.ranges:
         errors.extend(_range_errors(df, rule, non_numeric))
 
-    if spec.pvalue in df.columns and spec.pvalue not in non_numeric:
+    if (
+        spec.pvalue is not None
+        and spec.pvalue in df.columns
+        and spec.pvalue not in non_numeric
+    ):
         errors.extend(
             parse_pvalues(
                 df[spec.pvalue], allow_zero=P_VALUE_POLICY["loader"].allow_zero

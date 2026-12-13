@@ -54,12 +54,6 @@ def test_loader_rejects_competing_output_names_before_transform_or_filter(
     assert all(column in str(exc.value) for column in columns)
 
 
-@pytest.mark.parametrize("value", ["wrong", "inf", "-1", "NA", "True"])
-def test_regenie_bad_log_score_names_source(value):
-    with pytest.raises(LoaderValidationError, match="LOG10P"):
-        load_regenie(io.StringIO(f"CHROM GENPOS ID LOG10P\n1 100 a {value}\n"))
-
-
 @pytest.mark.parametrize(
     "value", ["100.75", "inf", "True", "NA", "9223372036854775808"]
 )

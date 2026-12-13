@@ -311,9 +311,15 @@ def test_lifted_lead_identity_drives_ld_labels_and_heatmap(
     )
     plotter = LocusZoomPlotter(species=None, backend=backend, plink_path="/mock/plink")
     plot = plotter.plot_stacked if stacked else plotter.plot
-    with plink_writes(
-        "CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 100 requested 1 300 tail 0.5\n"
-    ) as run:
+    ld_by_lead = {
+        lead: f"CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 {pos} {lead} 1 300 tail {score}\n"
+        for lead, pos, score in [
+            ("requested", 100, 0.5),
+            ("sibling", 100, 0.1),
+            ("collision", 200, 0.9),
+        ]
+    }
+    with plink_writes(ld_by_lead):
         fig = plot(
             [frame] if stacked else frame,
             chrom=1,
@@ -329,9 +335,8 @@ def test_lifted_lead_identity_drives_ld_labels_and_heatmap(
                 )
             ),
         )
-    cmd = run.call_args.args[0]
-    assert cmd[cmd.index("--ld-snp") + 1] == "requested"
     probe = PROBES[backend]
+    assert probe.marker_x(fig, color=get_ld_color(0.5)) == [1200]
     assert probe.marker_points(fig, color=LEAD_SNP_COLOR) == [(1000, 300)]
     assert {
         box.centre[0]
@@ -385,7 +390,9 @@ def test_filtered_lead_cannot_borrow_a_variant_at_its_lifted_position(
     )
     with (
         plink_writes(
-            "CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 200 collision 1 300 tail 0.5\n"
+            {
+                "collision": "CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 200 collision 1 300 tail 0.5\n"
+            }
         ) as run,
         pytest.warns(UserWarning) as caught,
     ):
@@ -415,8 +422,7 @@ def test_filtered_lead_cannot_borrow_a_variant_at_its_lifted_position(
     ]
     if stacked:
         run.assert_called_once()
-        cmd = run.call_args.args[0]
-        assert cmd[cmd.index("--ld-snp") + 1] == "collision"
+        assert probe.marker_x(fig, 1, color=get_ld_color(0.5)) == [1200]
         assert probe.marker_points(fig, 1, color=LEAD_SNP_COLOR) == [(1000, 8)]
     else:
         run.assert_not_called()

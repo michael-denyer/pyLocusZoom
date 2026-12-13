@@ -4,7 +4,42 @@ import pandas as pd
 import pytest
 
 from pylocuszoom._gene_cache import load_annotations, save_annotations
-from pylocuszoom._gene_source import GeneAnnotations
+from pylocuszoom._gene_source import EXON_COLUMNS, GENE_COLUMNS, GeneAnnotations
+from pylocuszoom.ensembl import ensembl_source
+from pylocuszoom.reference_genes import get_genes_for_build
+
+
+def test_null_text_and_exon_strand_match_on_a_cache_hit(tmp_path, monkeypatch):
+    features = [
+        dict(
+            feature_type="gene",
+            id="001",
+            external_name="NA",
+            start=5,
+            end=50,
+            strand=-1,
+            biotype=None,
+        ),
+        dict(feature_type="transcript", id="007", Parent="001"),
+        dict(feature_type="exon", id=None, Parent="007", start=9, end=18),
+    ]
+    source = ensembl_source("human")
+    monkeypatch.setattr(
+        "pylocuszoom.ensembl.request_json", lambda *args, **kwargs: features
+    )
+    first = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)
+    monkeypatch.setattr(
+        "pylocuszoom.ensembl.request_json",
+        lambda *args, **kwargs: pytest.fail("cache missed"),
+    )
+    second = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)
+    assert tuple(first.genes) == GENE_COLUMNS
+    assert tuple(first.exons) == EXON_COLUMNS
+    assert first.genes.at[0, "biotype"] == ""
+    assert first.exons.at[0, "exon_id"] == ""
+    assert first.exons.at[0, "strand"] == "-"
+    pd.testing.assert_frame_equal(first.genes, second.genes)
+    pd.testing.assert_frame_equal(first.exons, second.exons)
 
 
 def test_annotation_cache_preserves_parent_ids_and_literal_names(tmp_path):

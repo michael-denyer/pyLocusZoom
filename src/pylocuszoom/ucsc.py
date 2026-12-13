@@ -15,14 +15,12 @@ Frames match the shape ``ensembl.py`` returns, including the ``assembly``
 column, so either source drops into the same plot.
 """
 
-import pandas as pd
-
 from ._gene_source import (
     EXON_COLUMNS,
     GENE_COLUMNS,
     GeneAnnotations,
     GeneSource,
-    empty_frame,
+    annotation_frame,
 )
 from ._http import request_json
 from .exceptions import UCSCAPIError, ValidationError
@@ -94,7 +92,7 @@ def _transcript_exons(row: dict, gene: dict) -> list[dict]:
     ends = str(row.get("exonEnds", "")).strip(",")
     if not starts or not ends:
         return []
-    transcript = str(row.get("name", ""))
+    transcript = row.get("name") or ""
     return [
         {
             "chr": gene["chr"],
@@ -144,8 +142,8 @@ def _annotations_from_rows(
         genes = [gene for gene in genes if gene["biotype"] == biotype]
     logger.debug(f"Fetched {len(genes)} genes and {len(exons)} exons from UCSC")
     return GeneAnnotations(
-        pd.DataFrame(genes) if genes else empty_frame(GENE_COLUMNS),
-        pd.DataFrame(exons) if exons else empty_frame(EXON_COLUMNS),
+        annotation_frame(genes, GENE_COLUMNS),
+        annotation_frame(exons, EXON_COLUMNS),
     )
 
 

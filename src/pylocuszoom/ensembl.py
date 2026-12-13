@@ -28,8 +28,8 @@ from ._gene_source import (
     GENE_COLUMNS,
     GeneAnnotations,
     GeneSource,
+    annotation_frame,
     empty_annotations,
-    empty_frame,
 )
 from ._http import request_json
 from .exceptions import EnsemblAPIError, ValidationError
@@ -194,27 +194,27 @@ def get_ensembl_species_name(species: str | Species) -> str:
 def _gene_record(feature: dict, chrom_str: str) -> dict:
     """Build a gene DataFrame row from an Ensembl overlap feature."""
     return {
-        "chr": str(feature.get("seq_region_name", chrom_str)),
+        "chr": feature.get("seq_region_name") or chrom_str,
         "start": feature.get("start"),
         "end": feature.get("end"),
         "gene_name": feature.get("external_name") or feature.get("id", ""),
         "strand": "+" if feature.get("strand", 1) == 1 else "-",
         "gene_id": feature.get("id", ""),
         "biotype": feature.get("biotype", ""),
-        "assembly": str(feature.get("assembly_name", "")),
+        "assembly": feature.get("assembly_name"),
     }
 
 
 def _exon_record(feature: dict, chrom_str: str, gene: dict) -> dict:
     """Build an exon DataFrame row from an Ensembl overlap feature."""
     return {
-        "chr": str(feature.get("seq_region_name", chrom_str)),
+        "chr": feature.get("seq_region_name") or chrom_str,
         "start": feature.get("start"),
         "end": feature.get("end"),
         "gene_name": gene["gene_name"],
         "exon_id": feature.get("id", ""),
         "transcript_id": feature.get("Parent", ""),
-        "assembly": str(feature.get("assembly_name", "")),
+        "assembly": feature.get("assembly_name"),
         "gene_id": gene["gene_id"],
         "strand": gene["strand"],
     }
@@ -304,8 +304,8 @@ def fetch_overlap_frames(
 
     logger.debug(f"Fetched {len(genes)} genes and {len(exons)} exons from Ensembl")
     return GeneAnnotations(
-        pd.DataFrame(genes) if genes else empty_frame(GENE_COLUMNS),
-        pd.DataFrame(exons) if exons else empty_frame(EXON_COLUMNS),
+        annotation_frame(genes, GENE_COLUMNS),
+        annotation_frame(exons, EXON_COLUMNS),
     )
 
 

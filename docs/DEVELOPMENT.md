@@ -102,9 +102,11 @@ uv run python -c "from pylocuszoom import download_canine_recombination_maps as 
 `bash scripts/example_diff.sh --generated "$RUNNER_TEMP/example-exports"` on
 the output of its one generation pass. Both checks compare the complete set
 of paths, exact PNG bytes and HTML after normalising generated IDs. Use the
-locked Python 3.11 environment, Agg backend and bundled DejaVu Sans font to
-review differences. Compare fresh renders from both revisions under the
-same environment before accepting a change to the saved gallery.
+locked Python 3.11 environment, Agg backend and bundled DejaVu Sans font.
+The reference exports and the CI comparison use macOS on Apple silicon.
+Numerical arrays and PNG bytes can vary across platforms. Compare fresh
+renders from both revisions under the same environment before accepting
+a change to the saved gallery.
 
 ## Migrating configuration calls
 

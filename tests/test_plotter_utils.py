@@ -84,16 +84,6 @@ def test_invalid_threshold_names_the_public_option_before_drawing(parameter, dra
     assert plt.get_fignums() == figures
 
 
-@pytest.mark.parametrize("family", ["regional", "genome-wide", "qq", "eqtl"])
-@pytest.mark.filterwarnings("error")
-def test_non_real_pvalues_do_not_contribute_real_heights(family):
-    frame = pd.DataFrame({"p": [0.01 + 0.1j, 0.02 + 0.3j]})
-    assert prepare_pvalue_data(frame, "p", family).empty
-    frame["p"] = pd.Series([0.01 + 0.1j, "0.001"], dtype=object)
-    result = prepare_pvalue_data(frame, "p", family)
-    assert result["neglog10p"].tolist() == [3.0]
-
-
 class TestTransformPvalues:
     """Tests for the prepare_pvalue_data utility."""
 

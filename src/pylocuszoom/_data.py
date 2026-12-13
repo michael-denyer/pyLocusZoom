@@ -162,18 +162,18 @@ class ParsedPValues:
     def faults(self, column: str) -> List[str]:
         """Report each kind of fault for strict intake."""
         counts = (
-            (self.nulls, f"Column '{column}' has {{}} null values"),
+            (self.nulls, f"Column '{column}' has {self.nulls} null values"),
             (
                 self.invalid,
-                f"Column '{column}' has {{}} non-numeric values (expected real p-values)",
+                f"Column '{column}' has {self.invalid} non-numeric values (expected real p-values)",
             ),
             (
                 self.low,
-                f"Column '{column}': {{}} values {'<' if self.allow_zero else '<='} 0",
+                f"Column '{column}': {self.low} values {'<' if self.allow_zero else '<='} 0",
             ),
-            (self.high, f"Column '{column}': {{}} values > {P_VALUE_MAX:g}"),
+            (self.high, f"Column '{column}': {self.high} values > {P_VALUE_MAX:g}"),
         )
-        return [message.format(count) for count, message in counts if count]
+        return [message for count, message in counts if count]
 
     def warn_dropped(self) -> None:
         """Explain why a permissive family is dropping rows."""

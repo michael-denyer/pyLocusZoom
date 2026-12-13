@@ -40,6 +40,47 @@ def test_shadowed_package_name_is_not_an_import(tmp_path, prefix):
     assert path.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "p: Other = Other()\n",
+        "for p in others:\n    ",
+        "if condition:\n    p = Other()\n",
+        "if condition:\n    p = pl.LocusZoomPlotter()\n",
+    ],
+)
+def test_rebound_receiver_is_uncertain(tmp_path, capsys, rebind):
+    path = tmp_path / "ambiguous.py"
+    path.write_text(
+        "import pylocuszoom as pl\np = pl.LocusZoomPlotter()\n"
+        + rebind
+        + "p.plot(data, chrom=1, figsize=(4, 4))\n"
+    )
+    original = path.read_bytes()
+    migrate([path])
+    assert path.read_bytes() == original
+    assert "skipped unresolved plot" in capsys.readouterr().err
+
+
+def test_notebook_rebinding_clears_the_previous_plotter(tmp_path, capsys):
+    path = tmp_path / "mixed.ipynb"
+    cells = [
+        "import pylocuszoom as pl\np = pl.LocusZoomPlotter()",
+        "p.plot(data, chrom=1, figsize=(4, 4))",
+        "p: Other = Other()",
+        "p.plot(data, chrom=1, figsize=(4, 4))",
+    ]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in cells]),
+        path,
+    )
+    migrate([path])
+    result = nbformat.read(path, as_version=4)
+    assert "DisplayConfig(" in result.cells[1].source
+    assert result.cells[3].source == cells[3]
+    assert "cell 4" in capsys.readouterr().err
+
+
 def test_markdown_blocks_compile_and_repeat_without_changes(tmp_path):
     path = tmp_path / "analysis.md"
     fence = "```"

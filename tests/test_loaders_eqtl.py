@@ -2,6 +2,7 @@
 
 import pytest
 
+from pylocuszoom.exceptions import LoaderValidationError
 from pylocuszoom.loaders import (
     load_eqtl_catalogue,
     load_gtex_eqtl,
@@ -11,6 +12,27 @@ from pylocuszoom.loaders import (
 
 class TestGTExEQTLLoader:
     """Tests for GTEx eQTL file loader."""
+
+    @pytest.mark.parametrize(
+        "column,value", [("pos", 900), ("chr", "CHR2"), ("POS", 901)]
+    )
+    def test_gtex_rejects_conflicting_coordinates_before_gene_filter(
+        self, tmp_path, column, value
+    ):
+        path = tmp_path / "gtex.txt"
+        path.write_text(
+            f"variant_id\tgene_id\tpval_nominal\t{column}\n"
+            f"chr1_100_A_G_b38\tGENE\t0.01\t{value}\n"
+        )
+        with pytest.raises(LoaderValidationError, match=f"variant_id.*{column}"):
+            load_gtex_eqtl(path, gene="absent")
+
+    def test_gtex_accepts_matching_normalized_coordinates(self, tmp_path):
+        path = tmp_path / "gtex.txt"
+        path.write_text(
+            "variant_id\tgene_id\tpval_nominal\tchr\tpos\nchr1_100_A_G_b38\tGENE\t0.01\tCHR1\t100\n"
+        )
+        assert load_gtex_eqtl(path)[["chr", "pos"]].values.tolist() == [["1", 100]]
 
     @pytest.fixture
     def gtex_file(self, tmp_path):
