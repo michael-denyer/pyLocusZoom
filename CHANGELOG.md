@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.6.0] - 2026-12-13
+
 ### Added
 
 - Standalone LD heatmaps accept a `display_names` mapping to label both axes without changing SNP identity, matrix order or highlights.
