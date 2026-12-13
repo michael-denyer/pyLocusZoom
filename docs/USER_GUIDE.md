@@ -1468,7 +1468,8 @@ before ranking labels. If a requested reference lead is missing from the
 retained rows, the affected panel warns and skips PLINK. Precomputed LD
 colours remain available without a lead. A reference lead that fails to lift
 still raises an error.
-For precomputed LD, provide R² values in `[0, 1]`. Missing values are grey.
+For precomputed LD, provide R² values in `[0, 1]`; values up to `1e-6` outside
+that range, such as single-precision round-off, are accepted. Missing values are grey.
 When you request reference LD, the plot uses the computed values even if the
 frame already has an `R2` column. The caller's frame is unchanged. Regional
 heatmaps sort SNPs and both matrix axes together, and require distinct
@@ -1526,8 +1527,9 @@ gwas_df = pd.DataFrame({
 
 The gene track uses `gene_id` when both frames supply it. Otherwise it matches
 by symbol. An exon must fit within its parent on the same chromosome and
-agree with its strand when both strands are known. Unmatched exons are
-skipped. If several genes still match, the plot raises `ValidationError`.
+agree with its strand when both strands are known. Unmatched exons are not
+drawn, and the plot warns once with a count and an example. If several genes
+still match, the plot raises `ValidationError`.
 Supply distinct `gene_id` values in both frames to resolve the ambiguity.
 
 ### Recombination DataFrame

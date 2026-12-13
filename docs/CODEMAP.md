@@ -391,7 +391,7 @@ sequenceDiagram
         E-->>P: rows with R2 assigned by SNP id
     end
 
-    P->>G: AssociationPanel(source, ...)
+    P->>G: AssociationPanel(prepared, ...)
     G-->>P: panel values
     P->>R: render_figure(backend, FigurePlan)
     R->>B: create_figure()
