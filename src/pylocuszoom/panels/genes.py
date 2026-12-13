@@ -2,7 +2,7 @@
 
 import warnings
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from typing import Any, Optional, Tuple
 
 import pandas as pd
@@ -24,7 +24,7 @@ from ..schemas import EXONS_PLOT, GENES_PLOT
 from ..validation import check
 
 
-@dataclass
+@dataclass(frozen=True)
 class _GeneRow:
     """A gene in genomic coordinates, with its own stacking row and exon spans."""
 
@@ -33,10 +33,10 @@ class _GeneRow:
     end: int
     strand: str
     row: int
-    exons: list[tuple[int, int]] = field(default_factory=list)
+    exons: tuple[tuple[int, int], ...] = ()
 
     def contains_exon(self, start: int, end: int, strand: str) -> bool:
-        """A known strand can distinguish genes whose spans overlap."""
+        """Report whether an exon span lies within this gene on a compatible strand."""
         if strand in ("+", "-") and self.strand in ("+", "-") and strand != self.strand:
             return False
         return self.start <= start and end <= self.end
@@ -54,11 +54,11 @@ def _text(record: Any, column: str) -> str:
 def _gene_rows(
     genes: pd.DataFrame, exons: Optional[pd.DataFrame], region: RegionConfig
 ) -> list[_GeneRow]:
-    """Match within one chromosome using full spans before clipping for display."""
+    """Build one row per gene and attach each exon to the gene that contains it."""
     positions = assign_gene_positions(genes, region.start, region.end)
     rows = []
-    by_id: dict[str, list[_GeneRow]] = defaultdict(list)
-    by_name: dict[str, list[_GeneRow]] = defaultdict(list)
+    by_id: dict[str, list[int]] = defaultdict(list)
+    by_name: dict[str, list[int]] = defaultdict(list)
     for gene, position in zip(genes.itertuples(index=False), positions, strict=True):
         row = _GeneRow(
             _text(gene, "gene_name"),
@@ -67,14 +67,15 @@ def _gene_rows(
             _text(gene, "strand"),
             position,
         )
-        rows.append(row)
         if row.name:
-            by_name[row.name].append(row)
+            by_name[row.name].append(len(rows))
         if gene_id := _text(gene, "gene_id"):
-            by_id[gene_id].append(row)
+            by_id[gene_id].append(len(rows))
+        rows.append(row)
 
     if exons is None:
         return rows
+    spans: list[list[tuple[int, int]]] = [[] for _ in rows]
     unmatched = []
     for exon in exons.itertuples(index=False):
         parent = _text(exon, "gene_id")
@@ -84,9 +85,7 @@ def _gene_rows(
             by_id.get(parent, []) if parent and by_id else by_name.get(name, [])
         )
         matches = [
-            gene
-            for gene in candidates
-            if gene.contains_exon(exon.start, exon.end, strand)
+            i for i in candidates if rows[i].contains_exon(exon.start, exon.end, strand)
         ]
         if len(matches) > 1:
             raise ValidationError(
@@ -94,7 +93,7 @@ def _gene_rows(
                 f"named {name!r}. Supply a unique gene_id in both frames."
             )
         if matches:
-            matches[0].exons.append(
+            spans[matches[0]].append(
                 (max(int(exon.start), region.start), min(int(exon.end), region.end))
             )
         else:
@@ -107,7 +106,7 @@ def _gene_rows(
             UserWarning,
             stacklevel=6,
         )
-    return rows
+    return [replace(row, exons=tuple(found)) for row, found in zip(rows, spans)]
 
 
 @dataclass(frozen=True)
