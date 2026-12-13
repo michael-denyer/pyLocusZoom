@@ -163,6 +163,10 @@ def get_eqtl_color(effect: Optional[float]) -> str:
     return _find_eqtl_bin(effect).color
 
 
+# Single-precision LD reaches a few float32 ulps (2**-23) past 0 and 1.
+_R2_ROUND_OFF = 1e-6
+
+
 def _find_ld_bin(r2: float) -> LDBin:
     """Find the LD bin for a given R-squared value.
 
@@ -172,7 +176,11 @@ def _find_ld_bin(r2: float) -> LDBin:
     Returns:
         Matching LDBin.
     """
-    if isinstance(r2, bool) or not isinstance(r2, Real) or not 0 <= r2 <= 1:
+    if (
+        isinstance(r2, bool)
+        or not isinstance(r2, Real)
+        or not -_R2_ROUND_OFF <= r2 <= 1 + _R2_ROUND_OFF
+    ):
         raise ValidationError(f"LD R² must be a real number in [0, 1], got {r2!r}")
     return _first_at_or_above(r2, LD_BINS, "threshold")
 

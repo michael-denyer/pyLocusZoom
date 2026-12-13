@@ -42,6 +42,25 @@ def test_invalid_r_squared_cannot_impersonate_a_valid_colour_bin(value, lookup):
         lookup(value)
 
 
+@pytest.mark.parametrize(
+    "value,label",
+    [
+        (1 + 2**-52, "0.8 - 1.0"),
+        (np.float32(1) + np.float32(2**-23), "0.8 - 1.0"),
+        (1 + 1e-6, "0.8 - 1.0"),
+        (-1e-6, "0.0 - 0.2"),
+    ],
+)
+def test_round_off_at_the_r_squared_bounds_keeps_the_edge_bin(value, label):
+    assert get_ld_bin(value) == label
+
+
+@pytest.mark.parametrize("value", [1 + 2e-6, -2e-6])
+def test_r_squared_just_past_the_round_off_tolerance_is_rejected(value):
+    with pytest.raises(pylocuszoom.ValidationError, match="R²"):
+        get_ld_bin(value)
+
+
 @pytest.mark.parametrize("value", [np.float32("nan"), pd.NA])
 def test_missing_r_squared_retains_missing_colour(value):
     assert get_ld_bin(value) == LD_NA_LABEL
