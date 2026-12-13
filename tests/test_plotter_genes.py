@@ -100,6 +100,26 @@ class TestSuppliedExons:
             (141, 145, -0.05),
         ]
 
+    def test_exons_without_a_compatible_gene_warn_once(self, genes):
+        exons = pd.DataFrame(
+            {
+                "chr": ["1"] * 3,
+                "gene_name": ["same"] * 3,
+                "gene_id": ["g1", "other", "g2"],
+                "start": [50, 270, 100],
+                "end": [80, 280, 120],
+            }
+        )
+        with pytest.warns(UserWarning, match="2 exons") as caught:
+            bands = self._bands("matplotlib", genes, exons)
+
+        assert [str(w.message) for w in caught if "exons_df" in str(w.message)] == [
+            "exons_df: 2 exons match no gene in genes_df and are not drawn, "
+            "including 270-280 for 'other'. Match gene_id, or gene_name with a "
+            "containing span and the same strand."
+        ]
+        assert bands == [(50, 80, -0.05), (140, 290, 0.3)]
+
     def test_malformed_exons_raise_naming_the_frame(
         self, small_regional_gwas_df, sample_genes_df
     ):
@@ -191,7 +211,7 @@ class TestAutoGenes:
         ],
     )
     def test_auto_genes_draws_exons(
-        self, small_regional_gwas_df, tmp_path, species, payload
+        self, small_regional_gwas_df, tmp_path, species, payload, recwarn
     ):
         """auto_genes draws exon structure, whichever source served the genes."""
         from matplotlib.patches import Rectangle
@@ -220,6 +240,7 @@ class TestAutoGenes:
             and abs(rect.get_height() - INTRON_HEIGHT) < 1e-9
         ]
         assert introns, "no intron line drawn, so the gene track has no exons"
+        assert not [w for w in recwarn if "exons_df" in str(w.message)]
 
     def test_plot_auto_genes_warns_when_source_fails(
         self, small_regional_gwas_df, tmp_path

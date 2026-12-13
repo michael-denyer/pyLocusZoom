@@ -118,7 +118,7 @@ def _annotations_from_rows(
     most recent locus for a symbol and strand can overlap the next transcript.
     """
     genes = []
-    exons = []
+    transcripts: list[tuple[dict, dict]] = []
     latest: dict[tuple[str, str], dict] = {}
     for row in sorted(rows, key=lambda r: (int(r["txStart"]), str(r.get("name", "")))):
         symbol = row.get("name2") or row.get("name")
@@ -136,10 +136,18 @@ def _annotations_from_rows(
             gene["end"] = max(gene["end"], int(row["txEnd"]))
             if _is_coding(row):
                 gene["biotype"] = "protein_coding"
-        exons.extend(_transcript_exons(row, gene))
+        transcripts.append((row, gene))
 
     if biotype:
         genes = [gene for gene in genes if gene["biotype"] == biotype]
+    # Loci can share a symbol, and gene_id is the symbol, so keep exons by locus.
+    kept = {id(gene) for gene in genes}
+    exons = [
+        exon
+        for row, gene in transcripts
+        if id(gene) in kept
+        for exon in _transcript_exons(row, gene)
+    ]
     logger.debug(f"Fetched {len(genes)} genes and {len(exons)} exons from UCSC")
     return GeneAnnotations(
         annotation_frame(genes, GENE_COLUMNS),

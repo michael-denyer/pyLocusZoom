@@ -1,5 +1,6 @@
 """The gene-track panel: gene bodies, exons, strand arrows, and labels."""
 
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Optional, Tuple
@@ -74,6 +75,7 @@ def _gene_rows(
 
     if exons is None:
         return rows
+    unmatched = []
     for exon in exons.itertuples(index=False):
         parent = _text(exon, "gene_id")
         name = _text(exon, "gene_name")
@@ -95,6 +97,16 @@ def _gene_rows(
             matches[0].exons.append(
                 (max(int(exon.start), region.start), min(int(exon.end), region.end))
             )
+        else:
+            unmatched.append(f"{exon.start}-{exon.end} for {parent or name!r}")
+    if unmatched:
+        warnings.warn(
+            f"exons_df: {len(unmatched)} exons match no gene in genes_df and are "
+            f"not drawn, including {unmatched[0]}. Match gene_id, or gene_name "
+            "with a containing span and the same strand.",
+            UserWarning,
+            stacklevel=6,
+        )
     return rows
 
 
