@@ -31,6 +31,11 @@ def test_credible_set_destination_cannot_claim_another_role(loader, source, name
         loader(StringIO(source), cs_col=name)
 
 
+def test_susie_cannot_silently_choose_between_position_aliases():
+    with pytest.raises(LoaderValidationError, match="pos.*BP.*pos"):
+        load_susie(StringIO("pos\tBP\tpip\n100\t137\t.1\n"))
+
+
 def test_polyfun_accepts_canonical_membership_column():
     result = load_polyfun(StringIO("BP PIP cs\n100 0.1 1\n"))
     assert result.to_dict("list") == {"pos": [100], "pip": [0.1], "cs": [1]}

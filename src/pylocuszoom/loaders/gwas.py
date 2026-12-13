@@ -38,11 +38,15 @@ _GWAS_SCHEMA = gwas_load_spec()
 _PLINK_SPEC = LoaderSpec(
     log_fmt="Loaded PLINK file with {n} variants",
     read={"sep": r"\s+"},
+    col_map={
+        **dict.fromkeys(("BP", "POS", "bp", "pos"), Canonical.POS),
+        **dict.fromkeys(
+            ("SNP", "ID", "rsid", "RSID", "MarkerName", "variant_id"), Canonical.RS
+        ),
+        **dict.fromkeys(("CHR", "chr", "CHROM", "chrom", "#CHROM"), Canonical.CHROM),
+    },
     col_candidates={
-        Canonical.POS: ("BP", "POS", "bp", "pos"),
         Canonical.P: ("P", "P_BOLT_LMM", "p", "PVAL", "pval", "P_LINREG"),
-        Canonical.RS: ("SNP", "ID", "rsid", "RSID", "MarkerName", "variant_id"),
-        Canonical.CHROM: ("CHR", "chr", "CHROM", "chrom", "#CHROM"),
     },
     schema=_GWAS_SCHEMA,
 )

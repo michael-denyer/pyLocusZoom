@@ -41,11 +41,11 @@ def _susie_cs(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
 _SUSIE_SPEC = LoaderSpec(
     log_fmt="Loaded SuSiE file with {n} variants",
     read={"sep": "\t"},
-    col_candidates={
-        "pos": ("pos", "position", "BP", "bp", "POS"),
-        "pip": ("pip", "PIP", "posterior_prob", "prob"),
-        "cs_col": ("cs", "CS", "credible_set", "cs_index", "L"),
-        "rs": ("snp", "SNP", "variant_id", "rsid"),
+    col_map={
+        **dict.fromkeys(("pos", "position", "BP", "bp", "POS"), "pos"),
+        **dict.fromkeys(("pip", "PIP", "posterior_prob", "prob"), "pip"),
+        **dict.fromkeys(("cs", "CS", "credible_set", "cs_index", "L"), "cs_col"),
+        **dict.fromkeys(("snp", "SNP", "variant_id", "rsid"), "rs"),
     },
     transform=_susie_cs,
     schema=FINEMAPPING_LOAD,

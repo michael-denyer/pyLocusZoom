@@ -101,6 +101,12 @@ def _rename_unique(df: pd.DataFrame, mapping: dict[str, str]) -> pd.DataFrame:
 @contextmanager
 def _rewindable(source):
     """Keep header inspection compatible with pipes, spilling large streams to disk."""
+    if isinstance(source, (str, Path)):
+        path = Path(source)
+        if path.is_fifo() or path.is_char_device():
+            with path.open("rb") as stream, _rewindable(stream) as handle:
+                yield handle
+            return
     if not hasattr(source, "read") or (
         hasattr(source, "seekable") and source.seekable()
     ):

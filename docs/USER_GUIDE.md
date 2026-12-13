@@ -1298,6 +1298,9 @@ pyLocusZoom includes convenience functions for loading common file formats direc
 Header names must be unique. The loaders reject duplicate headers before
 pandas can rename a second column, such as `BP`, to `BP.1`. An explicit
 `BP.1` header alongside `BP` is valid.
+Choose one source for each variant ID and coordinate. For example, a
+PLINK file with both `BP` and `POS` has two competing position columns.
+PLINK and SuSiE loaders reject conflicting aliases before transforming data.
 
 ### GWAS Loaders
 

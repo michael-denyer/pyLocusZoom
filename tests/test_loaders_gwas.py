@@ -2,6 +2,8 @@
 
 import gzip
 import io
+import os
+from pathlib import Path
 
 import pytest
 
@@ -56,6 +58,30 @@ def test_plink_reads_nonseekable_streams(duplicate):
         assert load_plink_assoc(Pipe("CHR BP P SNP\n1 100 .1 001\n"))[
             "rs"
         ].tolist() == ["001"]
+
+
+@pytest.mark.skipif(not Path("/dev/fd").is_dir(), reason="requires pipe paths")
+def test_plink_header_inspection_reads_a_pipe_path_once():
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as source:
+        with os.fdopen(write_fd, "wb") as sink:
+            sink.write(b"CHR BP P SNP\n1 100 .1 001\n")
+        frame = load_plink_assoc(f"/dev/fd/{source.fileno()}")
+    assert frame["rs"].tolist() == ["001"]
+
+
+@pytest.mark.parametrize(
+    "left,right,target",
+    [
+        ("BP", "POS", "pos"),
+        ("SNP", "ID", "rs"),
+        ("CHR", "CHROM", "chr"),
+    ],
+)
+def test_plink_requires_one_source_for_each_variant_role(left, right, target):
+    text = f"CHR BP P SNP {right}\n1 100 .1 rsA 137\n"
+    with pytest.raises(LoaderValidationError, match=f"{left}.*{right}.*{target}"):
+        load_plink_assoc(io.StringIO(text))
 
 
 class TestPLINKLoader:

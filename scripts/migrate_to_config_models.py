@@ -165,10 +165,54 @@ class _Bindings:
         # Only the module namespace survives into the next notebook cell.
         self.names = {scope: {} for scope in set(self.scopes.values())}
         self.names[self.module] = previous
-        self.writes = {}
+        self.invalidations = {}
+        self.imports = {}
         for scope in self.names:
             for binding in scope.assignments:
-                self.writes.setdefault(binding.node, []).append(binding)
+                node = binding.node
+                self._forget_at(node, binding.name, scope)
+                if (
+                    isinstance(binding, ImportAssignment)
+                    and self.scopes.get(node) is scope
+                    and _direct_binding(node, self.parents)
+                ):
+                    matches = binding.get_qualified_names_for(binding.name)
+                    if len(matches) == 1:
+                        self.imports.setdefault(node, {})[binding.name] = next(
+                            iter(matches)
+                        ).name
+
+        # ScopeProvider omits some writes, including pattern captures. Dynamic
+        # namespace changes cannot be narrowed to a particular name.
+        for node, parent in self.parents.items():
+            if isinstance(node, cst.ImportStar) or (
+                isinstance(node, cst.Call)
+                and isinstance(node.func, cst.Name)
+                and node.func.value in {"exec", "eval", "globals", "locals", "vars"}
+            ):
+                self._forget_at(node)
+            elif isinstance(node, cst.Name) and (
+                self.contexts.get(node) == ExpressionContext.DEL
+                or (isinstance(parent, cst.NamedExpr) and parent.target is node)
+                or isinstance(parent, (cst.MatchAs, cst.MatchStar))
+                or (isinstance(parent, cst.MatchMapping) and parent.rest is node)
+            ):
+                self._forget_at(node, node.value)
+
+    def _forget_at(
+        self, node: cst.CSTNode, name: str | None = None, scope=None
+    ) -> None:
+        """Invalidate a write here and at entry to every enclosing loop.
+
+        The next iteration can observe a write even before the first line of
+        the loop body. Unknown scopes or names invalidate all possible targets.
+        """
+        self.invalidations.setdefault(node, set()).add((scope, name))
+        parent = self.parents.get(node)
+        while parent is not None:
+            if isinstance(parent, (cst.For, cst.While)):
+                self.invalidations.setdefault(parent, set()).add((scope, name))
+            parent = self.parents.get(parent)
 
     def resolve(self, node: cst.CSTNode) -> str:
         """Look up a name or dotted attribute at this point in source order."""
@@ -178,45 +222,32 @@ class _Bindings:
         scope = self.scopes.get(node)
         if scope is None or not root:
             return ""
-        owners = {item.scope for item in scope[root]}
+        declarations = scope[root]
+        owners = {item.scope for item in declarations}
         if len(owners) > 1:
             return ""
         owner = next(iter(owners), self.module)
+        # A closure reads outer names when called, possibly after rebinding.
+        # Only a single unambiguous import is evidence across that boundary.
+        if owner is not scope and (
+            len(declarations) != 1
+            or not isinstance(next(iter(declarations)), ImportAssignment)
+        ):
+            return ""
         known = self.names.get(owner, {}).get(root)
         return known + dot + rest if known else ""
 
     def observe(self, node: cst.CSTNode) -> None:
         """Invalidate writes as they occur. A later import cannot prove an earlier call."""
-        for binding in self.writes.get(node, ()):
-            names = self.names[binding.scope]
-            names.pop(binding.name, None)
-            if (
-                isinstance(binding, ImportAssignment)
-                and self.scopes.get(node) is binding.scope
-                and _direct_binding(node, self.parents)
-            ):
-                matches = binding.get_qualified_names_for(binding.name)
-                if len(matches) == 1:
-                    names[binding.name] = next(iter(matches)).name
-
-        # ScopeProvider omits pattern captures and deletions. Dynamic namespace
-        # changes and wildcard imports cannot be narrowed to a particular name.
-        if isinstance(node, cst.ImportStar) or (
-            isinstance(node, cst.Call)
-            and isinstance(node.func, cst.Name)
-            and node.func.value in {"exec", "eval", "globals", "locals", "vars"}
-        ):
-            for names in self.names.values():
-                names.clear()
-        elif isinstance(node, cst.Name):
-            parent = self.parents[node]
-            if (
-                self.contexts.get(node) == ExpressionContext.DEL
-                or isinstance(parent, (cst.MatchAs, cst.MatchStar))
-                or (isinstance(parent, cst.MatchMapping) and parent.rest is node)
-            ):
-                for names in self.names.values():
-                    names.pop(node.value, None)
+        for owner, name in self.invalidations.get(node, ()):
+            tables = self.names.values() if owner is None else (self.names[owner],)
+            for table in tables:
+                if name is None:
+                    table.clear()
+                else:
+                    table.pop(name, None)
+        if node in self.imports:
+            self.names[self.scopes[node]].update(self.imports[node])
 
     def constructor(self, node: cst.CSTNode) -> str:
         return self.resolve(node.func if isinstance(node, cst.Call) else node)

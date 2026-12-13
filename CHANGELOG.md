@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Each PLINK calculation uses its own subdirectory under `working_dir` so repeated or concurrent runs cannot reuse another run's files.
 - Regional plots keep each panel's lead, labels and LD colours together through filtering and liftover. A missing reference lead warns once for the affected panel. A single overlapping SNP now skips the regional heatmap without reserving an empty axis.
 - A missing lead ID leaves other heatmap pairs visible and skips reference LD with a warning. Plots validate LD only for retained rows, reject duplicate eQTL gene and effect columns before PLINK, and discard non-real categorical p-values before selecting the lead.
-- File loaders reject duplicate headers, credible-set names that conflict with variant fields and GTEx identifiers with an empty chromosome.
+- File loaders reject duplicate headers, competing variant identifiers or coordinates in PLINK and SuSiE files, credible-set names that conflict with variant fields and GTEx identifiers with an empty chromosome.
 - Loaders reject conflicting column names and report invalid REGENIE scores by name. Regional selection, liftover and genome-wide layout check whole base positions before conversion. Recombination maps accept mixed-case chromosome prefixes.
 - Significance and suggestive lines require real probabilities in `(0, 1]`. A p-value with a nonzero imaginary component follows the same invalid-row policy as other invalid values.
 - Genome-wide plots compute shared ticks and extents from chromosome summaries. Incomplete figure grids fail before drawing. Tall Plotly stacks use row-aware spacing and adding a legend no longer serialises the figure.

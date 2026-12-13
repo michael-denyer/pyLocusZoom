@@ -78,6 +78,7 @@ def test_rebound_receiver_is_uncertain(tmp_path, capsys, rebind):
         ("p = pl.LocusZoomPlotter()", "from elsewhere import *"),
         ("p = pl.LocusZoomPlotter()", "del p"),
         ("p = pl.LocusZoomPlotter()", "globals().update(p=Other())"),
+        ("p = pl.LocusZoomPlotter()", "[(p := Other()) for _ in items]"),
         ("p = Other()", "def reset():\n    global p\n    p = pl.LocusZoomPlotter()"),
     ],
 )
@@ -138,6 +139,31 @@ def test_migration_uses_the_binding_at_each_call_not_a_later_import(
     ]
     assert [line == call for line in changed] == [True, False, True, False]
     assert capsys.readouterr().err.count("skipped unresolved plot") == 2
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def later():\n    CALL\np = Other()\nlater()",
+        "later = lambda: CALL\np = Other()\nlater()",
+        "for i in range(2):\n    if i: CALL\n    p = Other()",
+        "while flag:\n    CALL\n    p = Other()",
+        "for row in rows:\n    CALL\n    match row:\n        case [p]: pass",
+        "for row in rows:\n    CALL\n    globals().update(p=Other())",
+        "[(p := Other()) for _ in items]\nCALL",
+    ],
+)
+def test_deferred_or_repeated_call_must_have_stable_receiver(tmp_path, capsys, body):
+    path = tmp_path / "deferred.py"
+    call = "p.plot(data, chrom=1, figsize=(2,3))"
+    path.write_text(
+        "import pylocuszoom as pl\np = pl.LocusZoomPlotter()\n"
+        + body.replace("CALL", call)
+    )
+    before = path.read_bytes()
+    rewrite_py(path)
+    assert path.read_bytes() == before
+    assert "skipped unresolved plot" in capsys.readouterr().err
 
 
 def test_notebook_rebinding_clears_the_previous_plotter(tmp_path, capsys):
