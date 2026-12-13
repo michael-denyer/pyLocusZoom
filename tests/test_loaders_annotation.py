@@ -1,5 +1,7 @@
 """Tests for the gene annotation file loaders."""
 
+from io import StringIO
+
 import pytest
 
 from pylocuszoom import get_nearest_gene
@@ -9,6 +11,27 @@ from pylocuszoom.loaders import (
     load_ensembl_genes,
     load_gtf,
 )
+
+
+@pytest.mark.parametrize("header", [False, True])
+def test_bed_preserves_literal_gene_names(header):
+    text = "1\t10\t30\tNA\n1\t10\t20\t007\n"
+    if header:
+        text = "chrom\tchromStart\tchromEnd\tname\n" + text
+    genes = load_bed(StringIO(text), has_header=header)
+    assert genes["gene_name"].tolist() == ["NA", "007"]
+
+
+@pytest.mark.parametrize("name", ["gene_name", "Gene name", "external_gene_name"])
+def test_biomart_preserves_literal_names_and_ids(name):
+    genes = load_ensembl_genes(
+        StringIO(
+            f"chr\tstart\tend\t{name}\tgene_id\n"
+            "1\t100\t200\tNA\t001\n1\t130\t140\t007\t002\n"
+        )
+    )
+    assert genes["gene_name"].tolist() == ["NA", "007"]
+    assert genes["gene_id"].tolist() == ["001", "002"]
 
 
 class TestBEDLoader:

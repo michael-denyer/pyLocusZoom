@@ -10,6 +10,21 @@ from pylocuszoom.reference_genes import get_genes_for_build
 from tests.reference_mocks import ok_response
 
 
+def test_empty_annotations_keep_their_schema_on_cache_hit(tmp_path, monkeypatch):
+    source = ensembl_source("human")
+    monkeypatch.setattr(
+        "pylocuszoom._http.requests.get", lambda *a, **kw: ok_response([])
+    )
+    first = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)
+    monkeypatch.setattr(
+        "pylocuszoom._http.requests.get", lambda *a, **kw: pytest.fail("cache missed")
+    )
+    second = get_genes_for_build(source, "1", 1, 100, cache_dir=tmp_path)
+    for fresh, cached in zip(first, second, strict=True):
+        assert fresh.empty
+        pd.testing.assert_frame_equal(fresh, cached)
+
+
 def test_null_text_and_exon_strand_match_on_a_cache_hit(tmp_path, monkeypatch):
     features = [
         dict(

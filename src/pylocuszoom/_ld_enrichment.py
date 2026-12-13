@@ -38,6 +38,8 @@ def enrich_with_ld(
         )
 
     lead_snp_id = source.lead_snp_id
+    if lead_snp_id is None:
+        raise LDUnavailableError("The selected lead SNP has no ID for reference LD")
     logger.debug(f"Calculating LD for lead SNP {lead_snp_id}")
     ld_df = calculate_ld(
         bfile_path=reference,

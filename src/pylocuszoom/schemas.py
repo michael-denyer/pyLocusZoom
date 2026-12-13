@@ -183,6 +183,7 @@ def eqtl_plot_spec(
     return ColumnSpec(
         name="eQTL DataFrame",
         required=(pos_col, p_col),
+        optional=("gene", "effect_size"),
         error_class=EQTLValidationError,
     )
 

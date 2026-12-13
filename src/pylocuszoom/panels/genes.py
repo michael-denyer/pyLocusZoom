@@ -86,8 +86,12 @@ def _gene_rows(
         parent = _text(exon, "gene_id")
         name = _text(exon, "gene_name")
         strand = _text(exon, "strand")
+        # Filtering can hide every ID in the window, but cannot change the
+        # source schema or make a different, same-named gene the parent.
         candidates = (
-            by_id.get(parent, []) if parent and by_id else by_name.get(name, [])
+            by_id.get(parent, [])
+            if parent and "gene_id" in genes.columns
+            else by_name.get(name, [])
         )
         matches = [
             i for i in candidates if rows[i].contains_exon(exon.start, exon.end, strand)

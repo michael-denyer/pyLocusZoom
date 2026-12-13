@@ -1,5 +1,6 @@
 """Tests for LD calculation and the LD heatmap panel in regional plots."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
@@ -802,6 +803,80 @@ def test_regional_heatmap_rejects_invalid_dimensions(
                 )
             ),
         )
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_ld_categories_are_validated_only_for_retained_rows(
+    tiny_regional_gwas_df, backend
+):
+    frame = tiny_regional_gwas_df.assign(ld=pd.Categorical([1.0, 0.3, -9.0]))
+    plotter = LocusZoomPlotter(species=None, backend=backend)
+    options = dict(
+        chrom=1,
+        start=1_000_000,
+        ld=LDConfig(ld_col="ld"),
+        display=DisplayConfig(show_recombination=False, snp_labels=False),
+    )
+    fig = plotter.plot(frame, end=1_600_000, **options)
+    assert set(PROBES[backend].marker_x(fig)) == {1_100_000, 1_500_000}
+
+
+def test_invalid_retained_ld_fails_before_allocating_figure(tiny_regional_gwas_df):
+    figures = plt.get_fignums()
+    with pytest.raises(ValidationError, match="LD R²"):
+        LocusZoomPlotter(species=None).plot(
+            tiny_regional_gwas_df.assign(ld=[1.0, -9.0, 0.3]),
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            ld=LDConfig(ld_col="ld"),
+        )
+    assert plt.get_fignums() == figures
+
+
+def test_nonscalar_lead_id_is_a_validation_error(fake_plink, tiny_regional_gwas_df):
+    prefix, plink_writes = fake_plink
+    frame = tiny_regional_gwas_df.assign(rs=[["a", "b"], "rs2", "rs3"])
+    with plink_writes(None) as run, pytest.raises(ValidationError, match="lead SNP"):
+        LocusZoomPlotter(species=None, plink_path="/mock/plink").plot(
+            frame,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            display=DisplayConfig(show_recombination=False),
+            ld=LDConfig(lead_pos=1_100_000, ld_reference_file=prefix),
+        )
+    run.assert_not_called()
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_missing_lead_id_keeps_other_heatmap_pairs_without_plink(
+    fake_plink, tiny_regional_gwas_df, backend
+):
+    prefix, plink_writes = fake_plink
+    frame = tiny_regional_gwas_df.assign(
+        rs=pd.Series([pd.NA, "rs2", "rs3"], dtype="string")
+    )
+    with plink_writes(None) as run, pytest.warns(UserWarning, match="lead SNP.*ID"):
+        fig = LocusZoomPlotter(
+            species=None, backend=backend, plink_path="/mock/plink"
+        ).plot(
+            frame,
+            chrom=1,
+            start=1_000_000,
+            end=2_000_000,
+            ld=LDConfig(lead_pos=1_100_000, ld_reference_file=prefix),
+            panels=PanelInputs(
+                ld_heatmap=LDHeatmapInput(
+                    matrix=pd.DataFrame([[1, 0.3], [0.3, 1]]), snp_ids=["rs2", "rs3"]
+                )
+            ),
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+        )
+    run.assert_not_called()
+    probe = PROBES[backend]
+    assert [v for _, _, v in probe.ld_cells(fig, panel=1)] == [1, 0.3, 1]
+    assert not [b for b in probe.boxes(fig, 1) if b.facecolor is None]
 
 
 def test_invalid_heatmap_is_rejected_before_plink(fake_plink, tiny_regional_gwas_df):

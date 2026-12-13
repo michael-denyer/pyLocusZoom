@@ -49,6 +49,8 @@ ANNOTATION_DTYPES = {
 def annotation_frame(records: list[dict], columns: tuple[str, ...]) -> pd.DataFrame:
     """Use the same text representation for source JSON nulls and empty CSV fields."""
     frame = pd.DataFrame(records, columns=columns)
+    if frame.empty:
+        return frame.astype({name: ANNOTATION_DTYPES[name] for name in columns})
     for column in columns:
         if ANNOTATION_DTYPES[column] is str:
             frame[column] = frame[column].astype("string").fillna("").astype(str)

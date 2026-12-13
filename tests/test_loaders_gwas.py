@@ -1,6 +1,9 @@
 """Tests for the GWAS summary-statistic file loaders."""
 
+import gzip
 import io
+import os
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +23,65 @@ from pylocuszoom.loaders import (
 def test_regenie_bad_log_score_names_source(value):
     with pytest.raises(LoaderValidationError, match="LOG10P"):
         load_regenie(io.StringIO(f"CHROM GENPOS ID LOG10P\n1 100 a {value}\n"))
+
+
+@pytest.mark.parametrize("column", ["BP", "SNP"])
+def test_plink_rejects_repeated_raw_header(column):
+    text = f"CHR BP P SNP {column}\n1 100 .002 a 137\n"
+    with pytest.raises(LoaderValidationError, match=f"duplicate.*{column}"):
+        load_plink_assoc(io.StringIO(text))
+
+
+def test_plink_keeps_real_numbered_metadata(tmp_path):
+    path = tmp_path / "data.assoc.gz"
+    with gzip.open(path, "wt") as handle:
+        handle.write("CHR BP P SNP BP.1\n1 100 .002 a 137\n")
+    assert load_plink_assoc(path)["BP.1"].tolist() == [137]
+
+
+@pytest.mark.parametrize("duplicate", [True, False])
+def test_plink_reads_nonseekable_streams(duplicate):
+    class Pipe(io.StringIO):
+        def seekable(self):
+            return False
+
+        def tell(self):
+            raise io.UnsupportedOperation("not seekable")
+
+        def seek(self, *args):
+            raise io.UnsupportedOperation("not seekable")
+
+    if duplicate:
+        with pytest.raises(LoaderValidationError, match="duplicate.*BP"):
+            load_plink_assoc(Pipe("CHR BP P SNP BP\n1 100 .1 001 137\n"))
+    else:
+        assert load_plink_assoc(Pipe("CHR BP P SNP\n1 100 .1 001\n"))[
+            "rs"
+        ].tolist() == ["001"]
+
+
+@pytest.mark.skipif(not Path("/dev/fd").is_dir(), reason="requires pipe paths")
+def test_plink_header_inspection_reads_a_pipe_path_once():
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as source:
+        with os.fdopen(write_fd, "wb") as sink:
+            sink.write(b"CHR BP P SNP\n1 100 .1 001\n")
+        frame = load_plink_assoc(f"/dev/fd/{source.fileno()}")
+    assert frame["rs"].tolist() == ["001"]
+
+
+@pytest.mark.parametrize(
+    "left,right,target",
+    [
+        ("BP", "POS", "pos"),
+        ("SNP", "ID", "rs"),
+        ("CHR", "CHROM", "chr"),
+    ],
+)
+def test_plink_requires_one_source_for_each_variant_role(left, right, target):
+    text = f"CHR BP P SNP {right}\n1 100 .1 rsA 137\n"
+    with pytest.raises(LoaderValidationError, match=f"{left}.*{right}.*{target}"):
+        load_plink_assoc(io.StringIO(text))
 
 
 class TestPLINKLoader:

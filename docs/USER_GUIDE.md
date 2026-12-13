@@ -257,9 +257,15 @@ only one named axis, explicit IDs must match it and the other axis keeps
 its order. For an unlabelled matrix the supplied IDs define the order.
 When `snp_ids` is omitted, the standalone plot uses the row index and aligns
 columns with matching labels, including permuted row numbers. Conflicting
-labels raise `ValidationError` before any cells are drawn. To label a
-standalone heatmap with other names, such as gene symbols, pass
-`matrix.to_numpy()` with those names as `snp_ids`.
+labels raise `ValidationError` before any cells are drawn. Sets and mappings
+cannot specify SNP order. For a positional matrix, only the caller can verify
+that the supplied sequence matches the data.
+
+To change the tick labels on a standalone heatmap, pass
+`display_names={"rs1": "A", "rs2": "B"}` for a matrix containing rs1 and rs2.
+Supply one unique, nonempty name per SNP. The plotter compares IDs as strings
+and applies the names after aligning the data. Keep both original axes and
+use the original SNP IDs for `lead_snp` and `highlight_snps`.
 
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 
@@ -1289,6 +1295,12 @@ per GWAS frame, and override the broadcast value.
 ## File Loaders
 
 pyLocusZoom includes convenience functions for loading common file formats directly into DataFrames ready for plotting.
+Header names must be unique. The loaders reject duplicate headers before
+pandas can rename a second column, such as `BP`, to `BP.1`. An explicit
+`BP.1` header alongside `BP` is valid.
+Choose one source for each variant ID and coordinate. For example, a
+PLINK file with both `BP` and `POS` has two competing position columns.
+PLINK and SuSiE loaders reject conflicting aliases before transforming data.
 
 ### GWAS Loaders
 
@@ -1337,7 +1349,8 @@ eqtl_df = load_eqtl_catalogue("eqtl_results.tsv", gene="TP53")
 ```
 
 **Output columns:** `pos`, `p_value`, `gene`, `effect_size`, and `chr` when supplied.
-GTEx variant IDs provide both chromosome and absolute position. A file carrying
+GTEx variant IDs must provide a chromosome after any `chr` prefix and an
+absolute position. A file carrying
 only relative `tss_distance` is rejected because it does not locate a variant.
 If the file also supplies `chr`, `pos` or `POS`, these coordinates must agree
 with the variant ID before gene filtering. `CHR1` and `1` count as the same chromosome.
@@ -1395,8 +1408,9 @@ frame that holds only the plotted chromosome.
 FINEMAP and CAVIAR loaders do not infer credible sets from cumulative PIPs.
 Supply membership from the inference method that produced your results, or plot
 PIPs without set assignments. CAVIAR requires a SNP annotation merge to add
-absolute positions before plotting. `cs_col` chooses the output name for supplied
-membership; it does not request inference.
+absolute positions before plotting. `cs_col` names a supplied credible-set
+column in the output. Choose a name distinct from `chr`, `pos`, `rs`, `pip`
+and any unrelated metadata.
 
 ### Gene Annotation Loaders
 
@@ -1405,6 +1419,9 @@ membership; it does not request inference.
 | `load_gtf()` | GTF/GFF3 | Standard gene annotation format |
 | `load_bed()` | BED | Converts zero-based, half-open BED4+ features to one-based inclusive coordinates. A BED interval of `[100, 200)` covers bases 101 through 200. Zero-length intervals are skipped. |
 | `load_ensembl_genes()` | Ensembl | BioMart gene export |
+
+BED and BioMart preserve literal names such as `NA` and `007`. BioMart also
+preserves leading zeros in gene IDs.
 
 ```python
 from pylocuszoom import PanelInputs, load_bed, load_gtf
@@ -1525,8 +1542,10 @@ gwas_df = pd.DataFrame({
 | `strand` | str | No | "+" or "-" when known. |
 | `assembly` | str | No | Assembly the coordinates are in. Set on frames fetched from Ensembl; ignored when plotting. |
 
-The gene track uses `gene_id` when both frames supply it. Otherwise it matches
-by symbol. An exon must fit within its parent on the same chromosome and
+When the gene table has a `gene_id` column, an exon with a parent ID can
+only match that ID, even if zooming hides the parent. A missing exon parent
+ID or an absent gene ID column allows matching by symbol.
+An exon must fit within its parent on the same chromosome and
 agree with its strand when both strands are known. Unmatched exons are not
 drawn, and the plot warns once with a count and an example. If several genes
 still match, the plot raises `ValidationError`.

@@ -8,6 +8,7 @@ from hypothesis import settings as hyp_settings
 
 from pylocuszoom import DisplayConfig, EqtlInput, GenomeWideConfig
 from pylocuszoom._data import prepare_pvalue_data
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.colors import LEAD_SNP_COLOR
 from pylocuszoom.eqtl import prepare_eqtl_for_plotting
 from pylocuszoom.manhattan import prepare_categorical_data, prepare_genomewide_frames
@@ -17,6 +18,26 @@ from tests.figure_probes import PROBES
 from tests.strategies import gwas_dataframes
 
 BAD_PVALUES = [1e-6, None, 0.0, -0.1, 1.5, 1e-320]
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.filterwarnings("error:.*complex.*")
+def test_categorical_complex_pvalue_cannot_become_regional_lead(
+    tiny_regional_gwas_df, backend
+):
+    frame = tiny_regional_gwas_df.assign(
+        p_value=pd.Categorical([0.001 + 0.1j, 0.01, 0.1])
+    )
+    fig = LocusZoomPlotter(species=None, backend=backend).plot(
+        frame,
+        chrom=1,
+        start=1_000_000,
+        end=2_000_000,
+        display=DisplayConfig(show_recombination=False, snp_labels=False),
+    )
+    probe = PROBES[backend]
+    assert set(probe.marker_x(fig)) == {1_500_000, 1_900_000}
+    assert list(probe.marker_x(fig, color=LEAD_SNP_COLOR)) == [1_500_000]
 
 
 @pytest.mark.parametrize("family", ["regional", "genome-wide", "qq", "eqtl"])

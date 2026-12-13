@@ -4,6 +4,7 @@ Provides triangular heatmap display of pairwise LD values (R² or D')
 with colorbar legend and SNP highlighting support.
 """
 
+from collections.abc import Mapping
 from typing import Any, List, Optional, Tuple, Union
 
 import numpy as np
@@ -48,6 +49,7 @@ class LDHeatmapPlotter:
         ld_matrix: Union[pd.DataFrame, np.ndarray],
         snp_ids: Optional[List[str]] = None,
         *,
+        display_names: Optional[Mapping[str | int, str]] = None,
         lead_snp: Optional[str] = None,
         highlight_snps: Optional[List[str]] = None,
         metric: LDMetric = "r2",
@@ -62,6 +64,8 @@ class LDHeatmapPlotter:
                 NaN values are displayed as grey (missing data).
             snp_ids: Unique SNP IDs in matrix row order. They must agree with
                 the matrix labels when present. If None, uses the matrix index.
+            display_names: Optional mapping from every SNP ID to a unique nonempty
+                tick label. Keys are matched as strings. Highlights still use IDs.
             lead_snp: SNP ID to highlight as lead variant (red highlight).
             highlight_snps: Additional SNP IDs to highlight (blue highlight).
             metric: LD metric label for colorbar ("r2" or "dprime").
@@ -74,7 +78,8 @@ class LDHeatmapPlotter:
 
         Raises:
             ValidationError: If ld_matrix is empty or not square, SNP IDs
-                are missing, duplicated or inconsistent, lead_snp or any
+                are missing, duplicated or inconsistent, display_names does
+                not give each SNP a unique, nonempty name, lead_snp or any
                 highlight_snps is not in snp_ids, or metric is not "r2" or
                 "dprime".
 
@@ -89,6 +94,7 @@ class LDHeatmapPlotter:
         panel = LDHeatmapPanel.from_matrix(
             ld_matrix,
             snp_ids,
+            display_names=display_names,
             lead_snp=lead_snp,
             highlight_snps=highlight_snps,
             metric=metric,

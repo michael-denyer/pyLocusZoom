@@ -1,12 +1,13 @@
 """The standalone LD heatmap panel, which draws itself."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, List, Optional, Union, get_args
 
 import numpy as np
 import pandas as pd
 
-from .._ld_matrix import prepare_ld_matrix
+from .._ld_matrix import heatmap_tick_labels, prepare_ld_matrix
 from ..backends.base import PlotBackend
 from ..backends.composition import draw_ld_heatmap
 from ..colors import LEAD_SNP_HIGHLIGHT_COLOR, SECONDARY_HIGHLIGHT_COLOR
@@ -18,7 +19,8 @@ from ..exceptions import ValidationError
 class LDHeatmapPanel:
     """One standalone LD heatmap, resolved when it is built.
 
-    ``lead_idx`` and ``highlight_indices`` index into ``snp_ids``.
+    ``lead_idx`` and ``highlight_indices`` index into ``snp_ids``. Optional
+    ``tick_labels`` affect only the text at those positions.
     """
 
     data: np.ndarray
@@ -28,6 +30,7 @@ class LDHeatmapPanel:
     metric: str
     title: Optional[str]
     show_colorbar: bool
+    tick_labels: Optional[List[str]] = None
 
     @classmethod
     def from_matrix(
@@ -35,6 +38,7 @@ class LDHeatmapPanel:
         ld_matrix: Union[pd.DataFrame, np.ndarray],
         snp_ids: Optional[List[str]],
         *,
+        display_names: Optional[Mapping[str | int, str]] = None,
         lead_snp: Optional[str],
         highlight_snps: Optional[List[str]],
         metric: str,
@@ -65,6 +69,7 @@ class LDHeatmapPanel:
         return cls(
             data=data,
             snp_ids=snp_ids,
+            tick_labels=heatmap_tick_labels(snp_ids, display_names),
             lead_idx=None if lead_snp is None else snp_ids.index(lead_snp),
             highlight_indices=[snp_ids.index(snp) for snp in highlight_snps or ()],
             metric=metric,
@@ -87,7 +92,8 @@ class LDHeatmapPanel:
             show_colorbar=self.show_colorbar,
             outlines=outlines,
         )
-        backend.set_xticks(ax, ticks, self.snp_ids, rotation=90)
-        backend.set_yticks(ax, ticks, self.snp_ids)
+        labels = self.tick_labels if self.tick_labels is not None else self.snp_ids
+        backend.set_xticks(ax, ticks, labels, rotation=90)
+        backend.set_yticks(ax, ticks, labels)
         if self.title:
             backend.set_title(ax, self.title)

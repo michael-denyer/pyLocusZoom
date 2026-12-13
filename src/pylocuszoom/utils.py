@@ -213,25 +213,18 @@ def filter_by_region(
     """
     chrom, start, end = region
 
-    # Validate position column exists
-    if pos_col not in df.columns:
-        raise ValidationError(
-            f"Position column '{pos_col}' not found in DataFrame. "
-            f"Available columns: {list(df.columns)}"
-        )
-
-    resolve_column(df, pos_col, parameter="pos_col")
+    if resolve_column(df, pos_col, parameter="pos_col") is None:
+        raise ValidationError("pos_col must name a position column")
     positions = absolute_positions(df[pos_col], pos_col, allow_strings=False)
     mask = positions.between(start, end)
 
     if chrom_col is not None:
-        if chrom_col not in df.columns:
-            raise ValidationError(
-                f"Chromosome column '{chrom_col}' not found in DataFrame. "
-                f"Available columns: {list(df.columns)}. Pass chrom_col=None "
-                "to select by position only."
-            )
-        resolve_column(df, chrom_col, parameter="chrom_col")
+        resolve_column(
+            df,
+            chrom_col,
+            parameter="chrom_col",
+            missing_hint="Pass chrom_col=None to select by position only.",
+        )
         mask = mask & (normalize_chrom_series(df[chrom_col]) == normalize_chrom(chrom))
 
     selected = df[mask].copy()

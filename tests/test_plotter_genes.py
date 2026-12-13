@@ -32,13 +32,13 @@ class TestSuppliedExons:
             index=[3, 3, 3],
         )
 
-    def _bands(self, backend, genes, exons):
+    def _bands(self, backend, genes, exons, *, end=290):
         gwas = pd.DataFrame({"chr": [1, 1], "pos": [100, 200], "p_value": [0.1, 0.01]})
         fig = LocusZoomPlotter(species=None, backend=backend).plot(
             gwas,
             chrom=1,
             start=40,
-            end=290,
+            end=end,
             display=DisplayConfig(show_recombination=False, snp_labels=False),
             panels=PanelInputs(genes_df=genes, exons_df=exons),
         )
@@ -69,6 +69,17 @@ class TestSuppliedExons:
             (141, 145, 0.30),
             (148, 150, -0.05),
         ]
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_zooming_does_not_change_an_explicit_parent_to_a_namesake(
+        self, backend, genes
+    ):
+        genes = genes.iloc[:2].assign(gene_id=[None, "g2"])
+        exons = genes.iloc[:1].assign(gene_id="g2", start=90, end=95)
+        for end in (290, 125):
+            with pytest.warns(UserWarning, match="90-95 for 'g2'"):
+                bands = self._bands(backend, genes, exons, end=end)
+            assert (90, 95) not in [(start, stop) for start, stop, _ in bands]
 
     def test_ambiguous_exon_needs_parent_id(self, genes):
         exons = pd.DataFrame(
