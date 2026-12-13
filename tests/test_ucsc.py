@@ -85,6 +85,29 @@ class TestUCSCGeneFetch:
         assert set(genes["gene_name"]) == {"NFATC1"}
         assert set(exons["gene_name"]) == {"NFATC1"}
 
+    def test_biotype_filter_keeps_exons_by_locus_not_symbol(self):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        payload = refseq_payload()
+        payload["ncbiRefSeq"].append(
+            {
+                "name": "XR_000001.1",
+                "name2": "NFATC1",
+                "chrom": "chr1",
+                "strand": "-",
+                "txStart": 1150000,
+                "txEnd": 1151000,
+                "exonStarts": "1150000,",
+                "exonEnds": "1151000,",
+            }
+        )
+        with patch("pylocuszoom._http.requests.get", return_value=ok_response(payload)):
+            genes, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+
+        assert genes[["gene_name", "end"]].values.tolist() == [["NFATC1", 1121362]]
+        assert not exons.empty
+        assert exons["end"].max() <= 1121362
+
     def test_rows_record_the_assembly(self):
         """Every row names the assembly, matching the Ensembl frame's shape."""
         from pylocuszoom.ucsc import fetch_track_frames
