@@ -11,6 +11,7 @@ from typing import Any, List, Optional, Tuple
 
 import pandas as pd
 
+from ._data import validate_threshold
 from ._figure import FigurePlan, render_figure
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
@@ -114,7 +115,8 @@ class ManhattanPlotter:
             Figure object (type depends on backend).
 
         Raises:
-            ValidationError: If ``df`` is empty or lacks a configured column.
+            ValidationError: If ``df`` is empty or lacks a configured column,
+                or a threshold is outside (0, 1].
 
         Example:
             >>> # Standard Manhattan plot
@@ -271,6 +273,10 @@ class ManhattanPlotter:
         Returns:
             Figure object (type depends on backend).
 
+        Raises:
+            ValidationError: If a frame is empty or lacks a configured column, or
+                a threshold is outside (0, 1].
+
         Example:
             >>> fig = plotter.plot_manhattan_stacked(
             ...     [gwas1, gwas2, gwas3],
@@ -352,6 +358,10 @@ class ManhattanPlotter:
         Returns:
             Figure object (type depends on backend).
 
+        Raises:
+            ValidationError: If a frame is empty or lacks a configured column, or
+                a threshold is outside (0, 1].
+
         Example:
             >>> fig = plotter.plot_manhattan_qq(gwas_df)
             >>> fig.savefig("gwas_summary.png", dpi=150)
@@ -361,6 +371,10 @@ class ManhattanPlotter:
             significance_threshold, self.genomewide_threshold
         )
 
+        if suggestive_threshold is not None:
+            suggestive_threshold = validate_threshold(
+                suggestive_threshold, parameter="suggestive_threshold"
+            )
         manhattan = prepare_genomewide_frames(
             [df], config, species=self.species, style=style
         )[0]
@@ -434,6 +448,10 @@ class ManhattanPlotter:
 
         Returns:
             Figure object (type depends on backend).
+
+        Raises:
+            ValidationError: If a frame is empty or lacks a configured column, or
+                a threshold is outside (0, 1].
 
         Example:
             >>> fig = plotter.plot_manhattan_qq_stacked(

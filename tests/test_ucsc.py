@@ -73,6 +73,41 @@ class TestUCSCGeneFetch:
         non_coding = all_genes[all_genes.gene_name == "LOC111090558"]
         assert non_coding["biotype"].iloc[0] == "non_coding"
 
+    def test_biotype_filter_drops_the_exons_of_filtered_loci(self):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response(refseq_payload()),
+        ):
+            genes, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+
+        assert set(genes["gene_name"]) == {"NFATC1"}
+        assert set(exons["gene_name"]) == {"NFATC1"}
+
+    def test_biotype_filter_keeps_exons_by_locus_not_symbol(self):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        payload = refseq_payload()
+        payload["ncbiRefSeq"].append(
+            {
+                "name": "XR_000001.1",
+                "name2": "NFATC1",
+                "chrom": "chr1",
+                "strand": "-",
+                "txStart": 1150000,
+                "txEnd": 1151000,
+                "exonStarts": "1150000,",
+                "exonEnds": "1151000,",
+            }
+        )
+        with patch("pylocuszoom._http.requests.get", return_value=ok_response(payload)):
+            genes, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+
+        assert genes[["gene_name", "end"]].values.tolist() == [["NFATC1", 1121362]]
+        assert not exons.empty
+        assert exons["end"].max() <= 1121362
+
     def test_rows_record_the_assembly(self):
         """Every row names the assembly, matching the Ensembl frame's shape."""
         from pylocuszoom.ucsc import fetch_track_frames
@@ -93,7 +128,9 @@ class TestUCSCGeneFetch:
             "pylocuszoom._http.requests.get",
             return_value=ok_response(refseq_payload()),
         ):
-            _, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+            _, exons = fetch_track_frames(
+                "canFam3", "1", 1_000_000, 1_200_000, biotype=""
+            )
 
         assert set(exons["gene_name"]) == {"NFATC1", "LOC111090558"}
         assert exons["start"].min() == 1003648, "exonStarts are 0-based too"
@@ -113,6 +150,56 @@ class TestUCSCGeneFetch:
         assert "gene_name" in genes.columns
         assert "assembly" in genes.columns
         assert "exon_id" in exons.columns
+
+    def test_missing_symbol_uses_same_transcript_for_gene_and_exons(self):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        transcript = refseq_payload()["ncbiRefSeq"][0]
+        del transcript["name2"]
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response({"ncbiRefSeq": [transcript]}),
+        ):
+            genes, exons = fetch_track_frames("canFam3", "1", 1_000_000, 1_200_000)
+        assert genes["gene_name"].tolist() == [transcript["name"]]
+        assert exons["gene_name"].tolist() == [transcript["name"]] * 2
+        assert exons["gene_id"].tolist() == [genes.iloc[0]["gene_id"]] * 2
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_same_symbol_keeps_distinct_loci_and_opposite_strands(self, reverse):
+        from pylocuszoom.ucsc import fetch_track_frames
+
+        rows = [
+            {
+                "name": f"NM_{i}",
+                "name2": "shared",
+                "strand": strand,
+                "txStart": start,
+                "txEnd": end,
+                "exonStarts": f"{exon},",
+                "exonEnds": f"{exon + 10},",
+            }
+            for i, (start, end, strand, exon) in enumerate(
+                [(10, 100, "+", 30), (20, 95, "-", 40), (200, 300, "+", 210)]
+            )
+        ]
+        if reverse:
+            rows.reverse()
+        with patch(
+            "pylocuszoom._http.requests.get",
+            return_value=ok_response({"ncbiRefSeq": rows}),
+        ):
+            genes, exons = fetch_track_frames("canFam3", "1", 1, 400)
+        assert genes[["start", "end", "strand"]].values.tolist() == [
+            [11, 100, "+"],
+            [21, 95, "-"],
+            [201, 300, "+"],
+        ]
+        assert exons[["start", "end", "strand"]].values.tolist() == [
+            [31, 40, "+"],
+            [41, 50, "-"],
+            [211, 220, "+"],
+        ]
 
     def test_api_error_raises(self):
         """A service failure stays distinct from an empty region."""
@@ -221,7 +308,7 @@ class TestUCSCCaching:
 
         assert mock_get.call_count == 1
         assert genes["gene_name"].tolist() == ["NFATC1"]
-        assert set(exons["gene_name"]) == {"NFATC1", "LOC111090558"}
+        assert set(exons["gene_name"]) == {"NFATC1"}
 
     def test_two_genomes_do_not_share_an_entry(self, tmp_path):
         from pylocuszoom.reference_genes import get_genes_for_build

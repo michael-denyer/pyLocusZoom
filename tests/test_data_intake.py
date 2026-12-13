@@ -19,6 +19,16 @@ from tests.strategies import gwas_dataframes
 BAD_PVALUES = [1e-6, None, 0.0, -0.1, 1.5, 1e-320]
 
 
+@pytest.mark.parametrize("family", ["regional", "genome-wide", "qq", "eqtl"])
+@pytest.mark.filterwarnings("error")
+def test_non_real_pvalues_do_not_contribute_real_heights(family):
+    frame = pd.DataFrame({"p": [0.01 + 0.1j, 0.02 + 0.3j]})
+    assert prepare_pvalue_data(frame, "p", family).empty
+    frame["p"] = pd.Series([0.01 + 0.1j, "0.001"], dtype=object)
+    result = prepare_pvalue_data(frame, "p", family)
+    assert result["neglog10p"].tolist() == [3.0]
+
+
 def _bad_pvalue_frame(p_col: str = "p_value") -> pd.DataFrame:
     return pd.DataFrame(
         {
@@ -64,7 +74,9 @@ def test_entry_points_keep_the_same_survivors(entry_point, family):
 
     result = entry_point(raw)
 
-    assert result["pos"].tolist() == expected["pos"].tolist()
+    # Both projections retain source indices. Only genomic plots use positions.
+    assert result.index.tolist() == expected.index.tolist()
+    assert result["p_value"].tolist() == expected["p_value"].tolist()
 
 
 def test_qq_excludes_exact_zero_pvalues():
@@ -535,8 +547,11 @@ class TestPValuePolicyTable:
 
     @pytest.mark.parametrize("family", sorted(POLICY_ENTRY_POINTS))
     @pytest.mark.parametrize(
-        "value", [np.nan, 0.0, 1.5, "NS"], ids=["nan", "zero", "above-one", "text"]
+        "value",
+        [np.nan, 0.0, 1.5, "NS", 0.1 + 0.03j],
+        ids=["nan", "zero", "above-one", "text", "complex"],
     )
+    @pytest.mark.filterwarnings("error:.*complex.*")
     def test_family_follows_its_policy_row(self, family, value, tmp_path):
         from pylocuszoom import ValidationError
         from pylocuszoom._data import P_VALUE_POLICY

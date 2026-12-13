@@ -20,13 +20,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Optional, Union
 
+import numpy as np
 import pandas as pd
 
 from .._data import P_VALUE_FLOOR
-from ..exceptions import ValidationError
+from ..exceptions import LoaderValidationError, ValidationError
 from ..logging import logger
 from ..schemas import Canonical, gwas_load_spec
-from ._engine import LoaderSpec, _load_tabular
+from ._engine import LoaderSpec, _load_tabular, _rename_unique
 
 _GWAS_SCHEMA = gwas_load_spec()
 
@@ -64,12 +65,23 @@ def _regenie_pvalue(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFrame:
     """Derive REGENIE p-values: prefer computed LOG10P, else rename P."""
     p_col = Canonical.P
     if "LOG10P" in df.columns:
+        if p_col in df.columns:
+            raise LoaderValidationError(f"LOG10P would overwrite column '{p_col}'")
+        scores = pd.to_numeric(df["LOG10P"], errors="coerce")
+        if (
+            pd.api.types.is_bool_dtype(scores)
+            or not np.isfinite(scores).all()
+            or (scores < 0).any()
+        ):
+            raise LoaderValidationError(
+                "LOG10P must contain finite non-negative numbers"
+            )
         # REGENIE writes LOG10P so that p below the float range survives. The
         # plot clips p at P_VALUE_FLOOR anyway; clipping here keeps those rows
         # positive instead of underflowing to 0 and failing the p > 0 check.
-        df[p_col] = (10.0 ** -df["LOG10P"].astype(float)).clip(lower=P_VALUE_FLOOR)
+        df[p_col] = (10.0 ** -scores.astype(float)).clip(lower=P_VALUE_FLOOR)
     elif "P" in df.columns:
-        df = df.rename(columns={"P": p_col})
+        df = _rename_unique(df, {"P": p_col})
     return df
 
 

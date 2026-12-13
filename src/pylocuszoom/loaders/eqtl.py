@@ -14,8 +14,10 @@ from typing import Optional, Union
 
 import pandas as pd
 
+from .._data import absolute_positions
 from ..exceptions import LoaderValidationError
-from ..schemas import EQTL_LOAD
+from ..schemas import EQTL_LOAD, MATRIXEQTL_LOAD
+from ..utils import normalize_chrom_series
 from ._engine import LoaderSpec, _load_tabular
 
 
@@ -31,8 +33,28 @@ def _gtex_coordinates(df: pd.DataFrame, out_cols: dict[str, str]) -> pd.DataFram
             raise LoaderValidationError(
                 "GTEx variant_id must encode chromosome_position_ref_alt_build"
             )
-        df["chr"] = coordinates[0]
-        df["pos"] = coordinates[1].astype(int)
+        chrom = normalize_chrom_series(coordinates[0])
+        position = absolute_positions(
+            coordinates[1], "variant_id", error_class=LoaderValidationError
+        )
+        if (
+            "chr" in df
+            and not normalize_chrom_series(df["chr"]).eq(chrom).fillna(False).all()
+        ):
+            raise LoaderValidationError("GTEx variant_id conflicts with 'chr'")
+        for name in ("pos", "POS"):
+            if name in df:
+                supplied = absolute_positions(
+                    df[name],
+                    f"variant_id and {name}",
+                    error_class=LoaderValidationError,
+                )
+                if not supplied.eq(position).all():
+                    raise LoaderValidationError(
+                        f"GTEx variant_id conflicts with {name!r}"
+                    )
+        df["chr"] = chrom
+        df["pos"] = position
     elif "pos" not in df.columns and "POS" in df.columns:
         df = df.rename(columns={"POS": "pos"})
     return df
@@ -108,9 +130,7 @@ _MATRIXEQTL_SPEC = LoaderSpec(
         "t-stat": "t_stat",
     },
     gene_filter="exact",
-    schema=EQTL_LOAD,
-    # MatrixEQTL carries no position; callers merge a SNP annotation to add it.
-    schema_requires=("pos",),
+    schema=MATRIXEQTL_LOAD,
 )
 
 

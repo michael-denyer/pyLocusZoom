@@ -83,12 +83,31 @@ def accept(repo, generated, changed, tracked):
             target.unlink()
 
 
+def report(repo, generated, *, keep=False):
+    """Report missing, extra and changed exports from a single render."""
+    changed, tracked = compare(repo, generated)
+    for path in changed:
+        print(f"REAL DIFF: {path}")
+    if not changed:
+        print("NO REAL DIFFS")
+    if keep:
+        accept(repo, generated, changed, tracked)
+        return 0
+    return int(bool(changed))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument(
         "--keep",
         action="store_true",
         help="accept changed exports, refusing manually modified files",
+    )
+    inputs.add_argument(
+        "--generated",
+        type=Path,
+        help="compare an existing directory containing examples/ without regenerating",
     )
     options = parser.parse_args()
     repo = Path(
@@ -96,6 +115,8 @@ def main():
             subprocess.check_output(["git", "rev-parse", "--show-toplevel"])
         ).strip()
     )
+    if options.generated is not None:
+        return report(repo, options.generated)
     with tempfile.TemporaryDirectory(prefix="pylocuszoom-examples-") as directory:
         generated = Path(directory)
         for backend in ("matplotlib", "plotly", "bokeh"):
@@ -127,15 +148,7 @@ def main():
                 print("GENERATOR FAILED", file=sys.stderr)
                 print("".join(log.readlines()[-30:]), file=sys.stderr)
                 return 2
-        changed, tracked = compare(repo, generated)
-        for path in changed:
-            print(f"REAL DIFF: {path}")
-        if not changed:
-            print("NO REAL DIFFS")
-        if options.keep:
-            accept(repo, generated, changed, tracked)
-            return 0
-        return int(bool(changed))
+        return report(repo, generated, keep=options.keep)
 
 
 if __name__ == "__main__":

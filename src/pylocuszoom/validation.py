@@ -7,13 +7,13 @@ raising. The families the rules describe live in ``schemas.py``.
 
 import operator
 from dataclasses import dataclass
-from typing import List, Optional, Set, Tuple, Type
+from typing import List, Literal, Optional, Set, Tuple, Type
 
 import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_complex_dtype, is_numeric_dtype
 
-from ._data import P_VALUE_POLICY, pvalue_faults
+from ._data import P_VALUE_POLICY, absolute_positions, parse_pvalues
 from .exceptions import ValidationError
 
 _COMPARE = {
@@ -33,6 +33,35 @@ class RangeRule:
     max_val: Optional[float] = None
     exclusive_min: bool = False
     exclusive_max: bool = False
+
+
+@dataclass(frozen=True)
+class NumericField:
+    """A complete numeric domain, applied whenever this column is supplied."""
+
+    column: str
+    domain: Literal["finite", "whole", "position"]
+    optional: bool = False
+
+    def validate(self, values: pd.Series) -> None:
+        """Check one-based positions or the non-null values of a real field."""
+        if self.domain == "position":
+            absolute_positions(values, self.column, allow_strings=False)
+            return
+        present = values.dropna().infer_objects()
+        if present.empty:
+            return
+        if (
+            not is_numeric_dtype(present)
+            or is_bool_dtype(present)
+            or is_complex_dtype(present)
+            or not np.isfinite(present).all()
+        ):
+            raise ValidationError(
+                f"Column '{self.column}' must contain finite real numbers"
+            )
+        if self.domain == "whole" and present.mod(1).ne(0).any():
+            raise ValidationError(f"Column '{self.column}' must contain whole numbers")
 
 
 @dataclass(frozen=True)
@@ -58,8 +87,8 @@ class ColumnSpec:
             five offending index labels.
         non_empty: Reject a frame with no rows, before any column rule runs.
         error_class: Exception raised on failure.
-        finite: Columns whose non-null values must be finite real numbers.
-        whole: Columns whose non-null values must be finite whole numbers.
+        fields: Numeric fields with their own presence and domain rules.
+        optional: Columns allowed to be absent but unambiguous when present.
     """
 
     name: str
@@ -71,8 +100,8 @@ class ColumnSpec:
     ordering: Tuple[Tuple[str, str], ...] = ()
     non_empty: bool = False
     error_class: Type[ValidationError] = ValidationError
-    finite: Tuple[str, ...] = ()
-    whole: Tuple[str, ...] = ()
+    fields: Tuple[NumericField, ...] = ()
+    optional: Tuple[str, ...] = ()
 
 
 def _range_errors(
@@ -127,8 +156,10 @@ def resolve_column(
         or the absent optional default.
 
     Raises:
-        ValidationError: If ``column`` names a column the frame lacks.
+        ValidationError: If a named column is missing or ambiguous.
     """
+    if column is not None and column in df.columns[df.columns.duplicated()]:
+        raise error_class(f"{parameter}='{column}' names duplicate columns in {frame}")
     if column is None or column in df.columns:
         return column
     if column == optional_default:
@@ -139,75 +170,11 @@ def resolve_column(
     )
 
 
-def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
-    """Validate ``df`` against ``spec``, accumulating all faults before raising.
-
-    Args:
-        df: DataFrame to validate.
-        spec: The validation contract to apply.
-
-    Raises:
-        ValidationError: If any rule fails. The concrete type is
-            ``spec.error_class``.
-    """
+def _ordering_errors(
+    df: pd.DataFrame, spec: ColumnSpec, non_numeric: Set[str]
+) -> List[str]:
+    """Compare as numbers even for columns without an explicit dtype rule."""
     errors: List[str] = []
-    non_numeric: Set[str] = set()
-
-    duplicate = df.columns[df.columns.duplicated()].intersection(spec.required)
-    if len(duplicate):
-        raise spec.error_class(
-            f"{spec.name} validation failed: contains duplicate columns {duplicate.tolist()}"
-        )
-
-    if spec.non_empty and df.empty:
-        errors.append("is empty — no rows to plot")
-
-    missing = [col for col in spec.required if col not in df.columns]
-    if missing:
-        errors.append(f"Missing columns: {missing}. Available: {list(df.columns)}")
-
-    numeric = spec.numeric if spec.pvalue is None else (*spec.numeric, spec.pvalue)
-    for col in numeric:
-        if col in df.columns and not is_numeric_dtype(df[col]):
-            errors.append(f"Column '{col}' must be numeric, got {df[col].dtype}")
-            non_numeric.add(col)
-
-    for col in dict.fromkeys((*spec.finite, *spec.whole)):
-        if col not in df.columns or col in non_numeric:
-            continue
-        values = df[col].dropna().infer_objects()
-        if values.empty:
-            continue
-        dtype = values.dtype
-        if (
-            not is_numeric_dtype(dtype)
-            or is_bool_dtype(dtype)
-            or is_complex_dtype(dtype)
-            or not np.isfinite(values).all()
-        ):
-            errors.append(f"Column '{col}' must contain finite real numbers")
-            non_numeric.add(col)
-        elif col in spec.whole and values.mod(1).ne(0).any():
-            errors.append(f"Column '{col}' must contain whole numbers")
-
-    for col in spec.not_null:
-        if col in df.columns:
-            null_count = df[col].isna().sum()
-            if null_count > 0:
-                errors.append(f"Column '{col}' has {null_count} null values")
-
-    for rule in spec.ranges:
-        errors.extend(_range_errors(df, rule, non_numeric))
-
-    if spec.pvalue in df.columns and spec.pvalue not in non_numeric:
-        errors.extend(
-            pvalue_faults(
-                df[spec.pvalue],
-                spec.pvalue,
-                allow_zero=P_VALUE_POLICY["loader"].allow_zero,
-            )
-        )
-
     for lower_col, upper_col in spec.ordering:
         if any(
             col not in df.columns or col in non_numeric
@@ -235,6 +202,92 @@ def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
             errors.append(
                 f"{len(inverted)} rows have {lower_col} > {upper_col} (index {labels})"
             )
+
+    return errors
+
+
+def _value_errors(df: pd.DataFrame, spec: ColumnSpec) -> List[str]:
+    """Collect independent faults and skip dependent rules on invalid values."""
+    errors: List[str] = []
+    non_numeric: Set[str] = set()
+    numeric = spec.numeric if spec.pvalue is None else (*spec.numeric, spec.pvalue)
+    for col in numeric:
+        if col in df.columns and not is_numeric_dtype(df[col]):
+            errors.append(f"Column '{col}' must be numeric, got {df[col].dtype}")
+            non_numeric.add(col)
+
+    for field in spec.fields:
+        col = field.column
+        if col in df.columns and col not in non_numeric:
+            try:
+                field.validate(df[col])
+            except ValidationError as exc:
+                errors.append(str(exc))
+                non_numeric.add(col)
+
+    for col in spec.not_null:
+        if col in df.columns:
+            null_count = df[col].isna().sum()
+            if null_count > 0:
+                errors.append(f"Column '{col}' has {null_count} null values")
+
+    for rule in spec.ranges:
+        errors.extend(_range_errors(df, rule, non_numeric))
+
+    if (
+        spec.pvalue is not None
+        and spec.pvalue in df.columns
+        and spec.pvalue not in non_numeric
+    ):
+        errors.extend(
+            parse_pvalues(
+                df[spec.pvalue], allow_zero=P_VALUE_POLICY["loader"].allow_zero
+            ).faults(spec.pvalue)
+        )
+
+    errors.extend(_ordering_errors(df, spec, non_numeric))
+    return errors
+
+
+def check(df: pd.DataFrame, spec: ColumnSpec) -> None:
+    """Validate ``df`` against ``spec``, accumulating all faults before raising.
+
+    Args:
+        df: DataFrame to validate.
+        spec: The validation contract to apply.
+
+    Raises:
+        ValidationError: If any rule fails. The concrete type is
+            ``spec.error_class``.
+    """
+    errors: List[str] = []
+    required = dict.fromkeys(
+        (*spec.required, *(f.column for f in spec.fields if not f.optional))
+    )
+    referenced = {
+        *required,
+        *spec.optional,
+        *spec.numeric,
+        *spec.not_null,
+        *(f.column for f in spec.fields),
+        *(r.column for r in spec.ranges),
+        *(col for pair in spec.ordering for col in pair),
+    }
+    if spec.pvalue is not None:
+        referenced.add(spec.pvalue)
+    duplicate = df.columns[df.columns.duplicated()].intersection(list(referenced))
+    if len(duplicate):
+        raise spec.error_class(
+            f"{spec.name} validation failed: contains duplicate columns {duplicate.tolist()}"
+        )
+
+    if spec.non_empty and df.empty:
+        errors.append("is empty — no rows to plot")
+
+    missing = [col for col in required if col not in df.columns]
+    if missing:
+        errors.append(f"Missing columns: {missing}. Available: {list(df.columns)}")
+    errors.extend(_value_errors(df, spec))
 
     if errors:
         raise spec.error_class(

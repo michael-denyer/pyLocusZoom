@@ -1,5 +1,7 @@
 """Tests for the Plotly backend's subplot addressing and titles."""
 
+from unittest.mock import patch
+
 import pandas as pd
 import pytest
 from plotly.subplots import make_subplots
@@ -9,6 +11,42 @@ from pylocuszoom.backends.plotly_backend import PlotlyBackend
 from pylocuszoom.backends.plotly_layout import _Panel
 from pylocuszoom.exceptions import ValidationError
 from pylocuszoom.manhattan_plotter import ManhattanPlotter
+
+
+def test_tall_manhattan_stack_keeps_space_for_every_panel():
+    frame = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [0.1]})
+    fig = ManhattanPlotter(backend="plotly").plot_manhattan_stacked(
+        [frame] * 52, figsize=(12, 150), significance_threshold=None
+    )
+    domains = [
+        fig.layout[trace.yaxis.replace("y", "yaxis")].domain for trace in fig.data
+    ]
+    assert len(domains) == 52
+    assert all(low < high for low, high in domains)
+    assert all(top[0] > bottom[1] for top, bottom in zip(domains, domains[1:]))
+    assert sum(high - low for low, high in domains) == pytest.approx(0.5)
+
+
+def test_legends_are_numbered_per_figure_without_serializing_traces():
+    backend = PlotlyBackend()
+    entry = LegendEntry(label="a", color="red", marker="o")
+    for fig, axes in (
+        backend.create_figure([1, 2], figsize=(6, 8)),
+        backend.create_figure_grid(n_rows=2, n_cols=2),
+    ):
+        backend.scatter(axes[0], pd.Series([1]), pd.Series([2]), colors="blue")
+        with patch.object(fig, "to_plotly_json", wraps=fig.to_plotly_json) as serialize:
+            backend.add_legend(axes[-1], [entry], title="First")
+            backend.add_legend(axes[-1], [entry], title="Second")
+            serialize.assert_not_called()
+        assert [trace.legend for trace in fig.data[1:]] == ["legend", "legend2"]
+        assert fig.layout.legend.title.text == "First"
+        assert fig.layout.legend2.title.text == "Second"
+        assert (
+            fig.layout.legend.y
+            == fig.layout.legend2.y
+            == fig.layout[axes[-1].axis("yaxis")].domain[1]
+        )
 
 
 class TestPlotlyGridSubplotAxisAddressing:

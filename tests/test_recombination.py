@@ -103,14 +103,14 @@ class TestLoadRecombinationMap:
         assert result["pos"].iloc[0] == 1000
         assert result["rate"].iloc[0] == 0.5
 
-    def test_handles_chr_prefix_in_argument(self, tmp_path):
+    @pytest.mark.parametrize("chrom", ["chr1", "Chr1", "CHR1"])
+    def test_handles_chr_prefix_in_argument(self, tmp_path, chrom):
         """Should handle 'chr' prefix in chromosome argument."""
         map_content = "chr\tpos\trate\tcM\n1\t1000\t0.5\t0.001\n"
         map_file = tmp_path / "chr1_recomb.tsv"
         map_file.write_text(map_content)
 
-        # Should work with "chr1" argument
-        result = load_recombination_map(chrom="chr1", data_dir=str(tmp_path))
+        result = load_recombination_map(chrom=chrom, data_dir=str(tmp_path))
         assert len(result) == 1
 
     def test_non_numeric_values_produce_warning(self, tmp_path, warning_records):

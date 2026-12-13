@@ -19,7 +19,7 @@ from .exceptions import (
     LoaderValidationError,
     PheWASValidationError,
 )
-from .validation import ColumnSpec, RangeRule
+from .validation import ColumnSpec, NumericField, RangeRule
 
 
 class Canonical:
@@ -44,10 +44,8 @@ def gwas_load_spec(
     """Return the strict contract for a GWAS file a loader just parsed."""
     return ColumnSpec(
         name="GWAS",
-        required=(pos_col, p_col),
-        numeric=(pos_col,),
-        not_null=(pos_col,),
-        ranges=(RangeRule(pos_col, min_val=0, exclusive_min=True),),
+        required=(p_col,),
+        fields=(NumericField(pos_col, "position"),),
         pvalue=p_col,
         error_class=LoaderValidationError,
     )
@@ -131,13 +129,18 @@ GENES_LOAD = ColumnSpec(
     error_class=LoaderValidationError,
 )
 
-BED_LOAD = replace(GENES_LOAD, name="BED", whole=("start", "end"))
+BED_LOAD = replace(
+    GENES_LOAD,
+    name="BED",
+    fields=(NumericField("start", "whole"), NumericField("end", "whole")),
+)
 
 # A row with end < start is rejected, not swapped: the gene row layout and the
 # band drawing read it differently, and it signals a wrong column mapping.
 GENES_PLOT = ColumnSpec(
     name="genes_df",
     required=(Canonical.CHROM, "start", "end", "gene_name"),
+    optional=("gene_id", "strand"),
     ordering=(("start", "end"),),
 )
 
@@ -150,7 +153,7 @@ _MAX_RECOMBINATION_RATE = float_info.max / 100
 RECOMBINATION_PLOT = ColumnSpec(
     name="recomb_df",
     required=(Canonical.POS, "rate"),
-    finite=(Canonical.POS, "rate"),
+    fields=(NumericField(Canonical.POS, "finite"), NumericField("rate", "finite")),
     not_null=(Canonical.POS,),
     ranges=(
         RangeRule(
@@ -159,15 +162,18 @@ RECOMBINATION_PLOT = ColumnSpec(
     ),
 )
 
+_POSITION = NumericField(Canonical.POS, "position")
+_OPTIONAL_POSITION = replace(_POSITION, optional=True)
+
 EQTL_LOAD = ColumnSpec(
     name="eQTL",
-    required=(Canonical.POS, Canonical.P, "gene"),
-    numeric=(Canonical.POS,),
-    not_null=(Canonical.POS,),
-    ranges=(RangeRule(Canonical.POS, min_val=0, exclusive_min=True),),
+    required=(Canonical.P, "gene"),
+    fields=(_POSITION,),
     pvalue=Canonical.P,
     error_class=LoaderValidationError,
 )
+
+MATRIXEQTL_LOAD = replace(EQTL_LOAD, fields=(_OPTIONAL_POSITION,))
 
 
 def eqtl_plot_spec(
@@ -183,15 +189,15 @@ def eqtl_plot_spec(
 
 FINEMAPPING_LOAD = ColumnSpec(
     name="Fine-mapping",
-    required=(Canonical.POS, "pip"),
-    numeric=(Canonical.POS, "pip"),
-    not_null=(Canonical.POS, "pip"),
-    ranges=(
-        RangeRule(Canonical.POS, min_val=0, exclusive_min=True),
-        RangeRule("pip", min_val=0, max_val=1),
-    ),
+    required=("pip",),
+    fields=(_POSITION,),
+    numeric=("pip",),
+    not_null=("pip",),
+    ranges=(RangeRule("pip", min_val=0, max_val=1),),
     error_class=LoaderValidationError,
 )
+
+CAVIAR_LOAD = replace(FINEMAPPING_LOAD, fields=(_OPTIONAL_POSITION,))
 
 
 def finemapping_plot_spec(

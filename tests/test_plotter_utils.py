@@ -5,9 +5,83 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pylocuszoom import (
+    ColocPlotter,
+    EqtlInput,
+    LocusZoomPlotter,
+    ManhattanPlotter,
+    MiamiPlotter,
+    StatsPlotter,
+    ValidationError,
+)
 from pylocuszoom._data import prepare_pvalue_data
+from pylocuszoom._plotter_utils import UNSET, resolve_threshold
 from pylocuszoom.backends.matplotlib_backend import MatplotlibBackend
 from pylocuszoom.panels._shared import add_significance_line
+
+
+@pytest.mark.parametrize(
+    "value", [True, np.bool_(True), -1, 0, 1.1, float("inf"), np.nan, "0.5", 0.1j]
+)
+def test_line_threshold_must_be_a_real_probability(value):
+    with pytest.raises(ValidationError, match="significance_threshold"):
+        resolve_threshold(value, None)
+    with pytest.raises(ValidationError, match="genomewide_threshold"):
+        resolve_threshold(UNSET, value)
+    with pytest.raises(ValidationError, match="threshold"):
+        EqtlInput(data=pd.DataFrame(), threshold=value)
+    assert resolve_threshold(None, value) is None
+    assert resolve_threshold(np.float64(1), value) == 1
+
+
+@pytest.mark.parametrize(
+    "parameter,draw",
+    [
+        (
+            "significance_threshold",
+            lambda df: LocusZoomPlotter(species=None).plot(
+                df, chrom=1, start=1, end=500, significance_threshold=0
+            ),
+        ),
+        (
+            "significance_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan(df, significance_threshold=2),
+        ),
+        (
+            "suggestive_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan_qq(df, suggestive_threshold=0),
+        ),
+        (
+            "top_threshold",
+            lambda df: MiamiPlotter().plot_miami(df, df, top_threshold=0),
+        ),
+        (
+            "bottom_threshold",
+            lambda df: MiamiPlotter().plot_miami(df, df, bottom_threshold=np.inf),
+        ),
+        (
+            "significance_threshold",
+            lambda df: StatsPlotter().plot_phewas(
+                df, variant_id="a", significance_threshold=0
+            ),
+        ),
+        (
+            "eqtl_threshold",
+            lambda df: ColocPlotter().plot_coloc(df, df, eqtl_threshold=True),
+        ),
+        (
+            "gwas_threshold",
+            lambda df: ColocPlotter().plot_coloc(df, df, gwas_threshold="p"),
+        ),
+    ],
+)
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+def test_invalid_threshold_names_the_public_option_before_drawing(parameter, draw):
+    df = pd.DataFrame({"chr": [1, 2], "pos": [10, 20], "p_value": [0.1, 0.01]})
+    figures = plt.get_fignums()
+    with pytest.raises(ValidationError, match=parameter):
+        draw(df)
+    assert plt.get_fignums() == figures
 
 
 class TestTransformPvalues:

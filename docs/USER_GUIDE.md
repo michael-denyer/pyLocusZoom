@@ -250,6 +250,17 @@ fig = plotter.plot_stacked(
 
 Create triangular LD heatmaps showing pairwise linkage disequilibrium patterns.
 
+For both standalone and regional heatmaps, supply unique, nonempty `snp_ids`
+in matrix row order. If the DataFrame names its rows and columns, pyLocusZoom
+aligns the columns to the rows and checks the IDs against that order. With
+only one named axis, explicit IDs must match it and the other axis keeps
+its order. For an unlabelled matrix the supplied IDs define the order.
+When `snp_ids` is omitted, the standalone plot uses the row index and aligns
+columns with matching labels, including permuted row numbers. Conflicting
+labels raise `ValidationError` before any cells are drawn. To label a
+standalone heatmap with other names, such as gene symbols, pass
+`matrix.to_numpy()` with those names as `snp_ids`.
+
 ![LD heatmap](../examples/matplotlib/ld_heatmap.png)
 
 ```python
@@ -301,7 +312,7 @@ fig = plotter.plot(
 
 **Features:**
 
-- Heatmap panel automatically added below association plot
+- The regional heatmap needs at least two overlapping SNPs. One match emits a warning and omits the panel. Zero matches raise `ValidationError`.
 - SNPs aligned with x-axis coordinates from GWAS data
 - Works with both `plot()` and `plot_stacked()`
 - Heatmap at very bottom in stacked plots
@@ -309,6 +320,14 @@ fig = plotter.plot(
 ### Colocalization Plots
 
 Visualize GWAS-eQTL colocalization by comparing association signals in a scatter plot with LD coloring.
+
+Each shared coordinate must occur once in each input. The plot matches
+normalized chromosome and position when both frames supply a chromosome,
+or position alone for a single chromosome. Filter repeated measurements or
+multiple variants at a shared coordinate before plotting. Otherwise
+`plot_coloc` raises `ValidationError` to avoid counting combinations as
+independent observations. A named lead must identify one matched row.
+`calculate_colocalization_overlap` still returns all significant coordinate matches.
 
 ![Colocalization plot](../examples/matplotlib/colocalization_plot.png)
 
@@ -1139,7 +1158,7 @@ are larger, and stacked figures use smaller panel titles and axis labels.
 | `tick_label_fontsize` | int | None | Tick labels on both axes. |
 | `tick_step` | int | 1 | Label every n-th chromosome or category that carries data, starting with the first. At least 1. |
 | `tick_rotation` | int | None | Chromosome or category tick label rotation in degrees. |
-| `chrom_gap` | int | 1,000,000 | Base pairs between one chromosome's last position and the next chromosome's first. |
+| `chrom_gap` | int | 1,000,000 | Gap between chromosomes in base pairs. The gap and each cumulative position must be at most `2**53 - 1` so adjacent bases stay distinct on the axis. |
 | `line_style` | str | `"--"` | Linestyle of the significance and suggestive lines and the QQ diagonal: `"-"`, `"--"`, `":"` or `"-."`. |
 | `line_width` | float | 1.0 | Width of the same lines. |
 | `title_fontweight` | str | `"bold"` | Weight of the figure title and panel titles: `"bold"` or `"normal"`. |
@@ -1320,6 +1339,8 @@ eqtl_df = load_eqtl_catalogue("eqtl_results.tsv", gene="TP53")
 **Output columns:** `pos`, `p_value`, `gene`, `effect_size`, and `chr` when supplied.
 GTEx variant IDs provide both chromosome and absolute position. A file carrying
 only relative `tss_distance` is rejected because it does not locate a variant.
+If the file also supplies `chr`, `pos` or `POS`, these coordinates must agree
+with the variant ID before gene filtering. `CHR1` and `1` count as the same chromosome.
 The GTEx `gene` filter searches all available identifiers by literal,
 case-insensitive substring. The output keeps an existing `gene` column.
 Otherwise the first available column in the order `gene_id`, `gene_name`,
@@ -1402,7 +1423,8 @@ fig = plotter.plot(
 )
 ```
 
-**Output columns:** `chr`, `start`, `end`, `gene_name`, `strand` (optional)
+**Output columns** include `chr`, `start`, `end`, `gene_name`, `strand` and
+`gene_id` when the file provides that attribute.
 
 ---
 
@@ -1422,6 +1444,16 @@ every plotter defaults to them, so a loaded frame plots without renaming.
 Other names, including GEMMA's own `ps` and `p_wald`, are named through
 `ColumnConfig` and `GenomeWideConfig`.
 
+Positions must be finite, positive whole numbers in a numeric column. For
+example, `100.0` is valid and `100.75` is rejected. Regional plots check positions
+before selecting the interval. Genome-wide plots first drop rows with invalid
+p-values, then check positions on the remaining rows. A p-value with a nonzero
+imaginary component is invalid even if its real part is in range.
+
+If two input columns would share the same output name, the loader raises
+`LoaderValidationError` with the source names and destination. For example,
+choose one of `SNP` and `rs` before loading a PLINK file that contains both.
+
 Regional plots select chromosome and inclusive position bounds before choosing a
 lead, scaling axes, labeling points or calculating LD. A frame without the
 `chrom_col` column raises; pass `ColumnConfig(chrom_col=None)` for a frame that
@@ -1432,7 +1464,12 @@ position shared by multiple variants selects the strongest p-value at that
 position, with input order breaking ties. Lead selection uses the original
 p-values even when extremely small values share the same plotted height.
 That row also defines label eligibility. Nearby non-lead variants are excluded
-before ranking labels.
+before ranking labels. If a requested reference lead is missing from the
+retained rows, the affected panel warns and skips PLINK. Precomputed LD
+colours remain available without a lead. A reference lead that fails to lift
+still raises an error.
+For precomputed LD, provide R² values in `[0, 1]`; values up to `1e-6` outside
+that range, such as single-precision round-off, are accepted. Missing values are grey.
 When you request reference LD, the plot uses the computed values even if the
 frame already has an `R2` column. The caller's frame is unchanged. Regional
 heatmaps sort SNPs and both matrix axes together, and require distinct
@@ -1472,6 +1509,7 @@ gwas_df = pd.DataFrame({
 | `start` | int | Yes | Gene start position (bp). |
 | `end` | int | Yes | Gene end position (bp). A row with `end` before `start` raises `ValidationError`. |
 | `gene_name` | str | Yes | Gene symbol for display. |
+| `gene_id` | str | No | Parent identifier shared with the exon frame. |
 | `strand` | str | No | "+" or "-" for directional arrows. |
 | `assembly` | str | No | Assembly the coordinates are in. Set on frames fetched from Ensembl; ignored when plotting. |
 
@@ -1482,8 +1520,17 @@ gwas_df = pd.DataFrame({
 | `chr` | str/int | Yes | Chromosome. |
 | `start` | int | Yes | Exon start position. |
 | `end` | int | Yes | Exon end position. A row with `end` before `start` raises `ValidationError`. |
-| `gene_name` | str | Yes | Parent gene (must match genes_df). |
+| `gene_name` | str | Yes | Parent gene symbol. |
+| `gene_id` | str | No | Parent identifier in `genes_df`. |
+| `strand` | str | No | "+" or "-" when known. |
 | `assembly` | str | No | Assembly the coordinates are in. Set on frames fetched from Ensembl; ignored when plotting. |
+
+The gene track uses `gene_id` when both frames supply it. Otherwise it matches
+by symbol. An exon must fit within its parent on the same chromosome and
+agree with its strand when both strands are known. Unmatched exons are not
+drawn, and the plot warns once with a count and an example. If several genes
+still match, the plot raises `ValidationError`.
+Supply distinct `gene_id` values in both frames to resolve the ambiguity.
 
 ### Recombination DataFrame
 
@@ -1669,6 +1716,10 @@ means support is unknown. Relative reference, working-directory and executable
 paths resolve against the caller's directory before PLINK starts. Bare executable
 names search PATH.
 
+`calculate_ld` and `calculate_pairwise_ld` create a separate subdirectory for
+each run under `working_dir`. The files stay there for inspection, even if
+PLINK fails. Omit `working_dir` to clean up the files automatically.
+
 **Region Limit:** Maximum 5Mb per request (Ensembl API limitation). For larger regions, provide `genes_df` directly.
 
 **Genome Build:** Genes are fetched in the build you set, from whichever source can serve it. CanFam3.1, CanFam4 and FelCat9 come from UCSC's `ncbiRefSeq` track; every other build comes from Ensembl.
@@ -1684,7 +1735,11 @@ Ensembl serves exactly one reference assembly per species and answers a request 
 
 Both sources return the same columns, including an `assembly` column naming the assembly each row is in. On the Ensembl path, a `genome_build` that disagrees with what Ensembl served warns with a `UserWarning` naming both assemblies, since the coordinates will be off by hundreds of kilobases with nothing in the figure to show it. `genome_build` may also be an INSDC accession such as `GCA_018350175.1`. pyLocusZoom then asks Ensembl's `/info/assembly` endpoint which assembly the species is served on, and stays silent when the accession is that assembly's. The lookup works for every Ensembl species and runs once per species in a session. If it fails, the accession counts as a mismatch and the warning is raised.
 
-UCSC's `ncbiRefSeq` is a transcript-level track, so transcripts sharing a symbol are collapsed into one gene row spanning the widest of them, and the default `biotype="protein_coding"` filter keeps genes with at least one `NM_`/`XM_` transcript. UCSC imposes no 5Mb region limit, so that cap applies only to the Ensembl path.
+UCSC's `ncbiRefSeq` is a transcript-level track. Overlapping transcripts with
+the same symbol and strand form one gene row. Disjoint loci and opposite
+strands stay separate, even if they share a symbol. The default
+`biotype="protein_coding"` filter keeps genes with at least one `NM_` or
+`XM_` transcript. The 5Mb region limit applies only to Ensembl.
 
 `genome_build` also selects the recombination map, where CanFam3.1 and CanFam4 are both supported.
 With `species=None`, automatic gene lookup needs a supported UCSC genome
@@ -1700,6 +1755,8 @@ each platform. A CanFam3.1 or FelCat9 plot caches under `ucsc/canFam3/` or
 `ucsc/felCat9/`, not under `ensembl/`. Each entry atomically publishes one ZIP containing both gene and exon CSVs.
 Older separate CSV pairs become cache misses and are fetched again; clearing the
 cache removes both formats. The returned count is files removed, one per new entry.
+Gene and exon identifiers keep leading zeros and literal names such as `NA`.
+Missing annotation text is returned as an empty string on both fresh and cached reads.
 
 ```python
 # Clear cache when needed
@@ -1864,8 +1921,10 @@ plotter = LocusZoomPlotter(
 ```
 
 Every plot method with a significance line also takes a per-call threshold
-argument. Omit it to inherit the plotter's `genomewide_threshold`, pass a
-p-value to override it for one call, or pass `None` to draw no line. The
+argument. Omit it to inherit the plotter's default for that line, pass a
+p-value to override it for one call, or pass `None` to draw no line.
+Every active threshold must be a finite real number in `(0, 1]`. This includes
+the optional Manhattan suggestive line, which has no inherited default. The
 argument is not spelled the same way everywhere, and two methods do not take
 one at all:
 

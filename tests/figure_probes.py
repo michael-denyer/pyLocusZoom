@@ -132,6 +132,22 @@ class MatplotlibProbe:
         formatter = ax.xaxis.get_major_formatter()
         return ticks, [formatter(t, i) for i, t in enumerate(ticks)]
 
+    def ytick_labels(self, fig, panel=0):
+        """Labels in tick order on one panel's y-axis."""
+        return [label.get_text() for label in self.panels(fig)[panel].get_yticklabels()]
+
+    def ld_cells(self, fig, panel=0):
+        """Horizontal bounds and value of each visible LD cell in row order."""
+        (mesh,) = self.panels(fig)[panel].collections
+        edges = mesh.get_coordinates()[0, :, 0]
+        n = len(edges) - 1
+        values = mesh.get_array().reshape(n, n)
+        return [
+            (edges[j], edges[j + 1], values[i, j])
+            for i in range(n)
+            for j in range(i + 1)
+        ]
+
     def x_axis_in_mb(self, fig, panel=0):
         """Whether the panel labels x positions in megabases."""
         formatter = self.panels(fig)[panel].xaxis.get_major_formatter()
@@ -401,6 +417,26 @@ class PlotlyProbe:
         """Tick positions and labels on one panel's x-axis."""
         axis = self._xaxis(fig, panel)
         return list(axis.tickvals or []), list(axis.ticktext or [])
+
+    def ytick_labels(self, fig, panel=0):
+        """Labels in tick order on one panel's y-axis."""
+        return list(fig.layout[self._axis_keys(fig, "yaxis")[panel]].ticktext or [])
+
+    def ld_cells(self, fig, panel=0):
+        """Horizontal bounds and value of each visible LD cell in row order."""
+        axis = self._axis_keys(fig, "xaxis")[panel].replace("axis", "")
+        trace = next(
+            t for t in fig.data if t.type == "heatmap" and (t.xaxis or "x") == axis
+        )
+        x = trace.x
+        midpoints = [(a + b) / 2 for a, b in zip(x, x[1:])]
+        edges = [2 * x[0] - midpoints[0], *midpoints, 2 * x[-1] - midpoints[-1]]
+        return [
+            (edges[j], edges[j + 1], value)
+            for row in trace.z
+            for j, value in enumerate(row)
+            if value is not None
+        ]
 
     def y_range(self, fig, panel=0):
         """The panel's y-axis range as ``(bottom, top)``, None if autoranged."""
@@ -685,6 +721,19 @@ class BokehProbe:
         ticks = list(axis.ticker.ticks)
         overrides = axis.major_label_overrides
         return ticks, [str(overrides.get(t, t)) for t in ticks] if overrides else []
+
+    def ytick_labels(self, fig, panel=0):
+        """Labels in tick order on one panel's y-axis."""
+        axis = self.panels(fig)[panel].yaxis[0]
+        return [str(axis.major_label_overrides.get(t, t)) for t in axis.ticker.ticks]
+
+    def ld_cells(self, fig, panel=0):
+        """Horizontal bounds and value of each visible LD cell in row order."""
+        cells = self.panels(fig)[panel].renderers[0].data_source.data
+        return [
+            (x - w / 2, x + w / 2, value)
+            for x, w, value in zip(cells["x"], cells["w"], cells["value"])
+        ]
 
     def y_range(self, fig, panel=0):
         """The panel's y-axis range as ``(bottom, top)``, None if data-driven."""

@@ -60,7 +60,8 @@ class LDHeatmapPlotter:
         Args:
             ld_matrix: Square DataFrame or numpy array with pairwise LD values.
                 NaN values are displayed as grey (missing data).
-            snp_ids: List of SNP IDs for axis labels. If None, uses matrix index.
+            snp_ids: Unique SNP IDs in matrix row order. They must agree with
+                the matrix labels when present. If None, uses the matrix index.
             lead_snp: SNP ID to highlight as lead variant (red highlight).
             highlight_snps: Additional SNP IDs to highlight (blue highlight).
             metric: LD metric label for colorbar ("r2" or "dprime").
@@ -72,7 +73,8 @@ class LDHeatmapPlotter:
             Figure object (type depends on backend).
 
         Raises:
-            ValidationError: If ld_matrix is empty or not square, lead_snp or any
+            ValidationError: If ld_matrix is empty or not square, SNP IDs
+                are missing, duplicated or inconsistent, lead_snp or any
                 highlight_snps is not in snp_ids, or metric is not "r2" or
                 "dprime".
 

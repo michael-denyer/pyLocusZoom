@@ -157,6 +157,7 @@ def test_fetch_exons_from_ensembl_success():
     assert isinstance(df, pd.DataFrame)
     assert len(df) == 3
     assert df["gene_name"].tolist() == ["NFATC1"] * 3
+    assert df["gene_id"].tolist() == ["ENSG01"] * 3
     assert df["transcript_id"].tolist() == ["ENST01"] * 3
     assert df["exon_id"].tolist() == ["ENSE01", "ENSE02", "ENSE03"]
 

@@ -16,7 +16,6 @@ from ._plotter_utils import (
 )
 from .backends import BackendType, get_backend
 from .config import ColocConfig
-from .exceptions import ValidationError
 from .panels.coloc import ColocPanel
 from .utils import DataFrameLike, to_pandas
 
@@ -68,6 +67,9 @@ class ColocPlotter:
     ) -> Any:
         """Create GWAS-eQTL colocalization scatter plot.
 
+        Each shared coordinate must have exactly one row in each input.
+        A named lead must also identify a single matched row.
+
         Args:
             gwas_df: GWAS results DataFrame with positions and p-values.
             eqtl_df: eQTL results DataFrame with positions and p-values.
@@ -86,8 +88,9 @@ class ColocPlotter:
 
         Raises:
             ValidationError: If required or named columns are missing or
-                invalid, no position is in both frames, ``config.lead_snp``
-                is not found, or a threshold is outside (0, 1].
+                invalid, no position is in both frames, pairing is ambiguous,
+                ``config.lead_snp`` is missing or ambiguous, or a threshold
+                is outside (0, 1].
 
         Example:
             >>> from pylocuszoom import ColocConfig
@@ -107,17 +110,20 @@ class ColocPlotter:
             ...     ),
             ... )
         """
-        thresholds = {
-            "gwas_threshold": resolve_threshold(
-                gwas_threshold, self.genomewide_threshold
-            ),
-            "eqtl_threshold": resolve_threshold(eqtl_threshold, self.eqtl_threshold),
-        }
-        for name, value in thresholds.items():
-            if value is not None and not 0 < value <= 1:
-                raise ValidationError(f"{name} must be in (0, 1], got {value}")
         panel = ColocPanel.from_frames(
-            to_pandas(gwas_df), to_pandas(eqtl_df), config, title=title, **thresholds
+            to_pandas(gwas_df),
+            to_pandas(eqtl_df),
+            config,
+            title=title,
+            gwas_threshold=resolve_threshold(
+                gwas_threshold, self.genomewide_threshold, parameter="gwas_threshold"
+            ),
+            eqtl_threshold=resolve_threshold(
+                eqtl_threshold,
+                self.eqtl_threshold,
+                parameter="eqtl_threshold",
+                default_parameter="eqtl_threshold",
+            ),
         )
         return render_figure(
             self._backend, FigurePlan(panels=[panel], figsize=config.figsize)

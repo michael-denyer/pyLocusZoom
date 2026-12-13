@@ -426,39 +426,25 @@ class TestLDHeatmapIntegration:
 
     # Edge case tests
 
-    def test_ld_heatmap_single_snp_in_region(self, ld_heatmap_gwas_df):
-        """Skip the heatmap, and its colorbar, when one SNP survives filtering."""
-        ld_matrix = pd.DataFrame(
-            np.array(
-                [
-                    [1.0, 0.9, 0.7, 0.4, 0.2],
-                    [0.9, 1.0, 0.8, 0.5, 0.3],
-                    [0.7, 0.8, 1.0, 0.6, 0.4],
-                    [0.4, 0.5, 0.6, 1.0, 0.7],
-                    [0.2, 0.3, 0.4, 0.7, 1.0],
-                ]
-            ),
-            index=["rs1", "rs2", "rs3", "rs4", "rs5"],
-            columns=["rs1", "rs2", "rs3", "rs4", "rs5"],
-        )
-        snp_ids = ["rs1", "rs2", "rs3", "rs4", "rs5"]
-
-        plotter = LocusZoomPlotter(species=None)
-
-        fig = plotter.plot(
-            ld_heatmap_gwas_df,
-            chrom=1,
-            start=999999,
-            end=1000001,
-            display=DisplayConfig(show_recombination=False),
-            panels=PanelInputs(
-                ld_heatmap=LDHeatmapInput(matrix=ld_matrix, snp_ids=snp_ids)
-            ),
-        )
-
-        association, heatmap = fig.get_axes()
-        assert association.collections, "the association panel still renders"
-        assert len(heatmap.collections) == 0
+    @pytest.mark.parametrize("backend_name", BUILTIN_BACKENDS)
+    def test_ld_heatmap_single_snp_in_region(self, ld_heatmap_gwas_df, backend_name):
+        """A single surviving SNP has no pairs and needs no heatmap axis."""
+        ids = ["rs1", "rs2"]
+        matrix = pd.DataFrame([[1, 0.9], [0.9, 1]], index=ids, columns=ids)
+        with pytest.warns(UserWarning, match="heatmap.*one SNP") as warnings:
+            fig = LocusZoomPlotter(species=None, backend=backend_name).plot(
+                ld_heatmap_gwas_df,
+                chrom=1,
+                start=999999,
+                end=1000001,
+                display=DisplayConfig(show_recombination=False, snp_labels=False),
+                panels=PanelInputs(
+                    ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=ids)
+                ),
+            )
+        assert len(warnings) == 1
+        assert PROBES[backend_name].panel_count(fig) == 1
+        assert set(PROBES[backend_name].marker_x(fig)) == {1000000}
 
     def test_ld_heatmap_lead_snp_not_in_heatmap(
         self, ld_heatmap_gwas_df, sample_ld_heatmap_data
@@ -573,7 +559,31 @@ class TestRegionalHeatmapOutlineIsInGenomicCoordinates:
         self._assert_inside_region([(b.x0, b.x1) for b in outlines])
 
 
-def test_regional_heatmap_sorts_coordinates_and_matrix_together():
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_regional_heatmap_rejects_ids_that_swap_snp_pairs(backend):
+    ids = ["a", "b", "c"]
+    frame = pd.DataFrame(
+        {"chr": 1, "pos": [100, 200, 300], "p_value": [0.1, 0.01, 0.001], "rs": ids}
+    )
+    matrix = pd.DataFrame(
+        [[1, 0.1, 0.9], [0.1, 1, 0.3], [0.9, 0.3, 1]], index=ids, columns=ids
+    )
+    with pytest.raises(ValidationError, match="snp_ids.*order"):
+        LocusZoomPlotter(species=None, backend=backend).plot(
+            frame,
+            chrom=1,
+            start=1,
+            end=400,
+            display=DisplayConfig(show_recombination=False, snp_labels=False),
+            panels=PanelInputs(
+                ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=["b", "a", "c"])
+            ),
+        )
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("labelled", [False, True])
+def test_regional_heatmap_sorts_coordinates_and_matrix_together(backend, labelled):
     frame = pd.DataFrame(
         {
             "chr": 1,
@@ -583,7 +593,10 @@ def test_regional_heatmap_sorts_coordinates_and_matrix_together():
         }
     )
     matrix = pd.DataFrame([[0.9, 0.1, 0.2], [0.1, 0.8, 0.3], [0.2, 0.3, 0.7]])
-    fig = LocusZoomPlotter(species=None, backend="bokeh").plot(
+    if labelled:
+        matrix.index = matrix.columns = ["c", "a", "b"]
+        matrix = matrix[["b", "c", "a"]]
+    fig = LocusZoomPlotter(species=None, backend=backend).plot(
         frame,
         chrom=1,
         start=1,
@@ -593,17 +606,14 @@ def test_regional_heatmap_sorts_coordinates_and_matrix_together():
             ld_heatmap=LDHeatmapInput(matrix=matrix, snp_ids=["c", "a", "b"])
         ),
     )
-    cells = fig.children[-1].renderers[0].data_source.data
-    bounds = [(x - w / 2, x + w / 2) for x, w in zip(cells["x"], cells["w"])]
-    assert bounds == [
-        (50, 150),
-        (50, 150),
-        (150, 600),
-        (50, 150),
-        (150, 600),
-        (600, 1400),
+    assert PROBES[backend].ld_cells(fig, panel=1) == [
+        (50, 150, 0.8),
+        (50, 150, 0.3),
+        (150, 600, 0.7),
+        (50, 150, 0.1),
+        (150, 600, 0.2),
+        (600, 1400, 0.9),
     ]
-    assert cells["value"] == [0.8, 0.3, 0.7, 0.1, 0.2, 0.9]
 
 
 def test_regional_heatmap_rejects_duplicate_genomic_coordinates():

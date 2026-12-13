@@ -14,20 +14,33 @@ import hashlib
 import io
 import os
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 from functools import lru_cache
+from numbers import Real
 from pathlib import Path
-from typing import BinaryIO, List, Optional, Protocol, Tuple, Union, runtime_checkable
+from typing import (
+    BinaryIO,
+    List,
+    NamedTuple,
+    Optional,
+    Protocol,
+    Tuple,
+    Union,
+    runtime_checkable,
+)
 
 import pandas as pd
 
+from ._data import absolute_positions
 from ._http import staged_path, stream_file
 from .exceptions import DataDownloadError, OptionalDependencyMissing, ValidationError
 from .genome_build import GenomeBuild, resolve_build, ucsc_chrom
 from .logging import logger
 from .schemas import Canonical
-from .utils import _platform_cache_base, filter_by_region
+from .utils import _platform_cache_base
+from .validation import resolve_column
 
 
 @runtime_checkable
@@ -241,14 +254,24 @@ def _lift_one(
     lifter: CoordinateLifter, chrom: str, pos: int
 ) -> Tuple[_Outcome, Optional[int], Optional[str]]:
     """Lift one 1-based position, keeping only a single same-chromosome hit."""
-    hits = lifter.convert_coordinate(chrom, int(pos) - 1)
+    hits = lifter.convert_coordinate(chrom, pos - 1)
     if not hits:
         return _Outcome.UNMAPPED, None, None
     if len(hits) > 1:
         return _Outcome.MULTI_MAPPED, None, None
     if hits[0][0] != chrom:
         return _Outcome.CROSS_CHROM, None, None
-    return _Outcome.LIFTED, int(hits[0][1]) + 1, hits[0][2]
+    target = hits[0][1]
+    if (
+        isinstance(target, bool)
+        or not isinstance(target, Real)
+        or not 0 <= target < 2**63 - 1
+        or target % 1
+    ):
+        raise ValidationError(
+            f"Invalid zero-based liftover target {target!r} for {chrom}:{pos}"
+        )
+    return _Outcome.LIFTED, int(target) + 1, hits[0][2]
 
 
 @dataclass(frozen=True, eq=False)
@@ -334,6 +357,10 @@ def liftover_region(
     Returns:
         RegionLiftResult with the lifted rows and the drop counts.
 
+    Raises:
+        ValidationError: If the position column is missing or ambiguous, or
+            a source or target coordinate is not a valid whole base position.
+
     Example:
         >>> from pyliftover import LiftOver
         >>> lift = liftover_region(
@@ -341,10 +368,16 @@ def liftover_region(
         ... )
         >>> lift.n_lifted, lift.n_dropped
     """
+    resolve_column(region_df, pos_col, parameter="pos_col")
+    positions = absolute_positions(region_df[pos_col], pos_col)
+    if lead_pos is not None:
+        lead_pos = int(
+            absolute_positions(pd.Series([lead_pos], dtype=object), "lead_pos").iat[0]
+        )
     name = ucsc_chrom(chrom, resolve_build(build))
-    outcomes = [_lift_one(lifter, name, pos) for pos in region_df[pos_col]]
+    outcomes = [_lift_one(lifter, name, pos) for pos in positions]
     keep = [outcome is _Outcome.LIFTED for outcome, _, _ in outcomes]
-    lifted = region_df[keep].copy()
+    lifted = region_df.loc[keep].copy()
     lifted[pos_col] = pd.Series(
         [new_pos for _, new_pos, _ in outcomes if new_pos is not None],
         index=lifted.index,
@@ -353,7 +386,7 @@ def liftover_region(
 
     counts = Counter(outcome for outcome, _, _ in outcomes)
 
-    old_kept = region_df.loc[keep, pos_col].to_numpy()
+    old_kept = positions.loc[keep].to_numpy()
     new_kept = lifted[pos_col].to_numpy()
     in_old_order = new_kept[old_kept.argsort(kind="stable")]
     is_collinear = bool((in_old_order[1:] >= in_old_order[:-1]).all())
@@ -418,160 +451,138 @@ class LeadDrop(Enum):
         )
 
 
-def _lead_drop(
-    requested: Optional[int],
-    lifted: Optional[int],
-    source_pos: pd.Series,
-    lifted_pos: pd.Series,
-    window: Tuple[int, int],
-) -> Optional[LeadDrop]:
-    """Say why one frame's lifted lead cannot be used, or None when it can.
+@dataclass(frozen=True, eq=False)
+class LiftedPanel:
+    """One panel's lift and the surviving rows at its requested source lead.
 
-    Args:
-        requested: Source-build lead, or None for none.
-        lifted: The lead lifted on its own, or None if it did not lift.
-        source_pos: Source-build positions of the frame's lifted rows.
-        lifted_pos: Target-build positions of the same rows.
-        window: Target-build window of every frame, inclusive.
+    An empty index means the requested position had no matching rows. None
+    permits automatic lead selection, including after an unusable lead drops.
     """
-    if requested is None:
-        return None
-    if lifted is None:
-        return LeadDrop.UNLIFTED
-    # The lead lifts on its own, so one that is no lifted row can land on a
-    # row's position and would make that SNP the lead.
-    if not (source_pos == requested).any() and (lifted_pos == lifted).any():
-        return LeadDrop.ON_ANOTHER_SNP
-    if not window[0] <= lifted <= window[1]:
-        return LeadDrop.OUTSIDE_WINDOW
-    return None
+
+    result: RegionLiftResult
+    source_lead_rows: Optional[pd.Index]
+    drop: Optional[LeadDrop]
+
+    @classmethod
+    def in_window(
+        cls,
+        result: RegionLiftResult,
+        source_pos: pd.Series,
+        start: int,
+        end: int,
+    ) -> "LiftedPanel":
+        """Decide the lead's fate only after all panels have set the bounds."""
+        requested, target = result.source_lead_pos, result.lead_pos
+        if requested is None:
+            return cls(result, None, None)
+        if target is None:
+            return cls(result, None, LeadDrop.UNLIFTED)
+        rows = source_pos.index[source_pos.eq(requested)]
+        if rows.empty and result.lifted_df[Canonical.POS].eq(target).any():
+            return cls(result, None, LeadDrop.ON_ANOTHER_SNP)
+        if not start <= target <= end:
+            return cls(result, None, LeadDrop.OUTSIDE_WINDOW)
+        return cls(result, rows, None)
 
 
 @dataclass(frozen=True)
 class LiftedWindow:
-    """Regional frames lifted to the target build, and the window around them.
+    """One shared target window with a result for each panel, in input order.
 
     Attributes:
-        frames: Each input frame's in-region rows that lifted, in input order
-            with unique row keys local to that frame.
-        start: Window start in the target build, keeping the requested margin
-            before the first lifted SNP of any frame.
-        end: Window end in the target build, keeping the requested margin
-            after the last lifted SNP of any frame.
-        lead_positions: Each requested lead lifted, or None where there was
-            none or ``lead_drops`` says why it cannot be used.
-        lead_drops: Why each requested lead was dropped, or None where it was
-            kept or there was none.
-        lead_rows: In each lifted frame, the keys of rows at the requested
-            source position. None where a lead was dropped or not requested.
-        notes: Sentences the caller should pass on to the user: a region
-            rearranged between builds.
+        start: Window start in the target build, keeping each panel's source
+            margin before its first lifted SNP, across all panels.
+        end: Window end in the target build, keeping each panel's source
+            margin after its last lifted SNP, across all panels.
+        panels: Each panel's lift and lead outcome, in input order.
+        notes: Sentences the caller should pass on to the user, such as a
+            region rearranged between builds.
     """
 
-    frames: List[pd.DataFrame]
     start: int
     end: int
-    lead_positions: List[Optional[int]]
-    lead_drops: List[Optional[LeadDrop]]
-    lead_rows: List[Optional[pd.Index]]
-    notes: Tuple[str, ...]
+    panels: tuple[LiftedPanel, ...]
+    notes: tuple[str, ...]
+
+
+class PanelLiftInput(NamedTuple):
+    """One panel's selected frame and the source-build lead to lift with it."""
+
+    frame: pd.DataFrame
+    lead_pos: Optional[int]
 
 
 def lift_window(
-    frames: List[pd.DataFrame],
+    panels: Iterable[PanelLiftInput],
     *,
     chrom: Union[int, str],
     start: int,
     end: int,
-    chrom_col: Optional[str],
-    pos_col: str,
-    lead_positions: List[Optional[int]],
     lifter: CoordinateLifter,
     build: Union[str, GenomeBuild, None],
 ) -> LiftedWindow:
-    """Lift one region of each frame to another build, with the window around them.
+    """Lift selected regional frames and their leads, keeping source margins.
 
-    Every regional entry point lifts through this, so ``plot()`` and
-    ``plot_stacked()`` cannot drift. The requested bounds need not lift
-    themselves, so the window keeps the requested margins around the
-    outermost lifted SNPs; with several frames it spans all of them.
+    Frames have canonical positions and unique local row keys. The requested
+    bounds need not lift themselves. Preserve each panel's margins around its
+    surviving SNPs and take the union for the figure.
 
     Args:
-        frames: Source-build frames, one per panel.
+        panels: One ``(frame, lead_pos)`` pair per panel, in source-build
+            coordinates; ``lead_pos`` is None for no requested lead.
         chrom: Chromosome of the region.
         start: Source-build region start.
         end: Source-build region end.
-        chrom_col: Chromosome column in every frame; None selects the region
-            by position only, for frames already scoped to one chromosome.
-        pos_col: 1-based position column in every frame.
-        lead_positions: One source-build lead per frame, or None for none.
         lifter: Lifter from the source build to the target build.
         build: Target build, used for its chromosome renames and in messages.
 
+    Returns:
+        The shared target window and one lift per panel.
+
     Raises:
-        ValidationError: If no SNP of a frame's region lifts.
+        ValidationError: If no SNP of a panel's region lifts.
     """
-    target = resolve_build(build)
     where = f"chr{chrom}:{start}-{end}"
-    lifts, sources, starts, ends, notes = [], [], [], [], []
-    for frame, lead_pos in zip(frames, lead_positions):
-        selected = filter_by_region(
-            frame, region=(chrom, start, end), chrom_col=chrom_col, pos_col=pos_col
+    lifted = []
+    bounds = None
+    for frame, lead_pos in panels:
+        result = liftover_region(
+            frame, chrom=chrom, lifter=lifter, lead_pos=lead_pos, build=build
         )
-        # The frame's index labels may repeat. The lift preserves this local
-        # index so a surviving row can be traced back to its source position.
-        if not selected.index.is_unique:
-            selected.index = pd.RangeIndex(len(selected))
-        lift = liftover_region(
-            selected,
-            chrom=chrom,
-            lifter=lifter,
-            pos_col=pos_col,
-            lead_pos=lead_pos,
-            build=target,
-        )
-        if lift.lifted_df.empty:
+        if result.lifted_df.empty:
             raise ValidationError(
                 f"No SNP in {where} lifted to {_build_name(build)}: "
-                f"{describe_drops(lift, chrom)}"
+                f"{describe_drops(result, chrom)}"
             )
-        if lift.n_dropped:
+        if result.n_dropped:
             logger.info(
                 "Liftover dropped {}/{} SNPs in {} ({})",
-                lift.n_dropped,
-                lift.n_input,
+                result.n_dropped,
+                result.n_input,
                 where,
-                describe_drops(lift, chrom),
+                describe_drops(result, chrom),
             )
-        if not lift.is_collinear:
-            notes.append(
-                f"{where} is rearranged between builds; the regional plot's "
-                "left-to-right order may misrepresent it"
-            )
-        source_pos = selected.loc[lift.lifted_df.index, pos_col]
-        window_start = max(1, lift.start - int(source_pos.min() - start))
-        starts.append(window_start)
-        ends.append(max(lift.end + int(end - source_pos.max()), window_start + 1))
-        lifts.append(lift)
-        sources.append(source_pos)
-    window = min(starts), max(ends)
-    drops = [
-        _lead_drop(lead_pos, lift.lead_pos, source_pos, lift.lifted_df[pos_col], window)
-        for lead_pos, lift, source_pos in zip(lead_positions, lifts, sources)
-    ]
+        source_pos = frame.loc[result.lifted_df.index, Canonical.POS]
+        left = max(1, result.start - (int(source_pos.min()) - start))
+        right = max(result.end + (end - int(source_pos.max())), left + 1)
+        if bounds is not None:
+            left, right = min(bounds[0], left), max(bounds[1], right)
+        bounds = left, right
+        lifted.append((result, source_pos))
+
+    if bounds is None:
+        raise ValidationError("At least one regional panel is required for liftover")
+    notes = ()
+    if any(not result.is_collinear for result, _ in lifted):
+        notes = (
+            f"{where} is rearranged between builds; the regional plot's "
+            "left-to-right order may misrepresent it",
+        )
     return LiftedWindow(
-        frames=[lift.lifted_df for lift in lifts],
-        start=window[0],
-        end=window[1],
-        lead_positions=[
-            None if drop else lift.lead_pos for lift, drop in zip(lifts, drops)
-        ],
-        lead_drops=drops,
-        lead_rows=[
-            source_pos.index[source_pos.eq(lead_pos)]
-            if lead_pos is not None and drop is None
-            else None
-            for lead_pos, drop, source_pos in zip(lead_positions, drops, sources)
-        ],
-        notes=tuple(dict.fromkeys(notes)),
+        start=bounds[0],
+        end=bounds[1],
+        panels=tuple(
+            LiftedPanel.in_window(result, pos, *bounds) for result, pos in lifted
+        ),
+        notes=notes,
     )

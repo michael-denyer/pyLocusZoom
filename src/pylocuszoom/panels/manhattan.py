@@ -130,10 +130,12 @@ class ManhattanPanelSpec:
         """Draw this panel onto a backend axis."""
         df, layout = self.prepared.frame, self.prepared.layout
         style = self.style
+        groups = df.groupby(df[self.prepared.group_col], sort=False).indices
         for group in layout.order:
-            group_data = df[df[self.prepared.group_col] == group]
-            if group_data.empty:
+            indices = groups.get(group)
+            if indices is None:
                 continue
+            group_data = df.iloc[indices]
             hover_data = (
                 HoverDataBuilder(self.hover).build(group_data)
                 if self.hover is not None
@@ -143,7 +145,7 @@ class ManhattanPanelSpec:
                 ax,
                 group_data[self.prepared.x_col],
                 group_data["neglog10p"],
-                colors=group_data["_color"].iloc[0],
+                colors=layout.colors[group],
                 sizes=styled(style.point_size, self.point_size),
                 marker="o",
                 edgecolor=POINT_EDGE_COLOR,

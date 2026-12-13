@@ -31,6 +31,43 @@ def _texts(ax):
 class TestPlotManhattan:
     """Tests for plot_manhattan method."""
 
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_categorical_labels_preserve_text_when_one_column_serves_two_roles(
+        self, backend
+    ):
+        frame = pd.DataFrame({"p_value": ["0.10", "0.1"]}, index=[7, 7])
+        fig = ManhattanPlotter(backend=backend).plot_manhattan(
+            frame, category_col="p_value"
+        )
+        assert PROBES[backend].xticks(fig)[1] == ["0.1", "0.10"]
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    @pytest.mark.parametrize("extra", ["neglog10p", "_cat_str", "_x_pos"])
+    def test_unused_duplicate_fields_do_not_affect_categories(self, backend, extra):
+        frame = pd.DataFrame(
+            [["A", 0.1, 5, 6], ["B", 0.01, 7, 8]],
+            columns=["group", "p_value", extra, extra],
+            index=pd.Index([4, 4], name="_cat_str"),
+        )
+        fig = ManhattanPlotter(backend=backend).plot_manhattan(
+            frame, category_col="group"
+        )
+        assert PROBES[backend].xticks(fig)[1] == ["A", "B"]
+        assert [y for _, y in PROBES[backend].marker_points(fig)] == [1.0, 2.0]
+
+    @pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+    def test_category_labels_survive_score_and_position_calculation(self, backend):
+        frame = pd.DataFrame(
+            {"neglog10p": ["alpha", "skip", "beta"], "_cat_str": [0.1, -1.0, 0.01]},
+            index=[5, 5, 5],
+        )
+        fig = ManhattanPlotter(backend=backend).plot_manhattan(
+            frame, category_col="neglog10p", config=GenomeWideConfig(p_col="_cat_str")
+        )
+        probe = PROBES[backend]
+        assert probe.xticks(fig)[1] == ["alpha", "beta"]
+        assert [y for x, y in probe.marker_points(fig)] == [1.0, 2.0]
+
     def test_plot_manhattan_with_custom_columns(self, manhattan_plotter):
         """Configured column names are the ones read: every row is drawn."""
         df = pd.DataFrame(

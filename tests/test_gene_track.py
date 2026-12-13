@@ -294,7 +294,7 @@ class TestReversedCoordinates:
         fig, ax = plt.subplots()
         panel.draw(MatplotlibBackend(), ax)
 
-        assert panel.rows == [0, 1]
+        assert [gene.row for gene in panel.genes] == [0, 1]
         bands = [p for p in ax.patches if isinstance(p, Rectangle)]
         assert [(p.get_x(), p.get_x() + p.get_width()) for p in bands] == [
             (1, 500),

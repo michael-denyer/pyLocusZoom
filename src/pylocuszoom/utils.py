@@ -12,8 +12,10 @@ from typing import TYPE_CHECKING, Any, Optional, Union
 
 import pandas as pd
 
+from ._data import absolute_positions
 from .exceptions import ValidationError
 from .schemas import Canonical
+from .validation import resolve_column
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame as SparkDataFrame
@@ -218,8 +220,9 @@ def filter_by_region(
             f"Available columns: {list(df.columns)}"
         )
 
-    # Position filtering (inclusive bounds)
-    mask = (df[pos_col] >= start) & (df[pos_col] <= end)
+    resolve_column(df, pos_col, parameter="pos_col")
+    positions = absolute_positions(df[pos_col], pos_col, allow_strings=False)
+    mask = positions.between(start, end)
 
     if chrom_col is not None:
         if chrom_col not in df.columns:
@@ -228,6 +231,9 @@ def filter_by_region(
                 f"Available columns: {list(df.columns)}. Pass chrom_col=None "
                 "to select by position only."
             )
+        resolve_column(df, chrom_col, parameter="chrom_col")
         mask = mask & (normalize_chrom_series(df[chrom_col]) == normalize_chrom(chrom))
 
-    return df[mask].copy()
+    selected = df[mask].copy()
+    selected[pos_col] = positions[mask]
+    return selected

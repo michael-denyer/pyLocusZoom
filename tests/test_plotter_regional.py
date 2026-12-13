@@ -11,12 +11,19 @@ from pylocuszoom import (
     DisplayConfig,
     EqtlInput,
     LDConfig,
+    LDHeatmapInput,
     LiftoverConfig,
     PanelInputs,
 )
 from pylocuszoom._liftover import InMemoryLifter
+from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.backends.composition import LD_LEGEND_TITLE
-from pylocuszoom.colors import LEAD_SNP_COLOR, NO_DATA_COLOR
+from pylocuszoom.colors import (
+    LEAD_SNP_COLOR,
+    LEAD_SNP_HIGHLIGHT_COLOR,
+    NO_DATA_COLOR,
+    get_ld_color,
+)
 from pylocuszoom.exceptions import ValidationError
 from pylocuszoom.plotter import LocusZoomPlotter
 from tests.figure_probes import PROBES
@@ -243,18 +250,199 @@ def test_liftover_collision_keeps_the_lead_at_the_requested_source_position(stac
     assert leads == ([[(1000, 2.0)], [(1000, 8.0)]] if stacked else [[(1000, 2.0)]])
 
 
-def test_requested_lead_missing_from_region_warns(warning_records):
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+def test_requested_lead_missing_from_region_warns(backend):
     frame = pd.DataFrame({"chr": 1, "pos": [150], "p_value": [0.1], "rs": ["other"]})
-    fig = LocusZoomPlotter(species=None, backend="plotly").plot(
-        frame,
+    with pytest.warns(
+        UserWarning, match="LD colouring for panel 1 skipped.*175"
+    ) as caught:
+        fig = LocusZoomPlotter(species=None, backend=backend).plot(
+            frame,
+            chrom=1,
+            start=100,
+            end=200,
+            display=DISPLAY,
+            ld=LDConfig(lead_pos=175, ld_reference_file="unused"),
+        )
+    assert len(caught) == 1
+    assert caught[0].filename == __file__
+    assert PROBES[backend].marker_x(fig, color=NO_DATA_COLOR) == [150]
+    assert not PROBES[backend].marker_x(fig, color=LEAD_SNP_COLOR)
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("stacked", [False, True])
+def test_precomputed_colours_survive_a_missing_lead(backend, stacked, recwarn):
+    frame = pd.DataFrame({"chr": 1, "pos": [150], "p_value": [0.1], "R2": [0.5]})
+    plotter = LocusZoomPlotter(species=None, backend=backend)
+    plot = plotter.plot_stacked if stacked else plotter.plot
+    fig = plot(
+        [frame] if stacked else frame,
         chrom=1,
         start=100,
         end=200,
         display=DISPLAY,
-        ld=LDConfig(lead_pos=175, ld_reference_file="unused"),
+        ld=LDConfig(lead_pos=175, ld_col="R2"),
     )
-    assert PROBES["plotly"].marker_x(fig, color=NO_DATA_COLOR) == [150]
-    assert any("175 not found in region" in message for message in warning_records)
+    assert PROBES[backend].marker_x(fig, color=get_ld_color(0.5)) == [150]
+    assert not PROBES[backend].marker_x(fig, color=LEAD_SNP_COLOR)
+    assert not [w for w in recwarn if issubclass(w.category, UserWarning)]
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("stacked", [False, True])
+def test_lifted_lead_identity_drives_ld_labels_and_heatmap(
+    backend, stacked, fake_plink
+):
+    bfile, plink_writes = fake_plink
+    frame = pd.DataFrame(
+        [
+            [1, 100, 1e-301, "sibling", 4, 5],
+            [1, 100, 1e-310, "requested", 6, 7],
+            [1, 200, 1e-320, "collision", 8, 9],
+            [1, 300, 0.1, "tail", 10, 11],
+        ],
+        columns=["chr", "neglog10p", "p", "variant", "R2", "R2"],
+        index=[4, 4, 4, 4],
+    )
+    original = frame.copy(deep=True)
+    heatmap = LDHeatmapInput(
+        matrix=pd.DataFrame(np.eye(2)), snp_ids=["requested", "tail"]
+    )
+    plotter = LocusZoomPlotter(species=None, backend=backend, plink_path="/mock/plink")
+    plot = plotter.plot_stacked if stacked else plotter.plot
+    ld_by_lead = {
+        lead: f"CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 {pos} {lead} 1 300 tail {score}\n"
+        for lead, pos, score in [
+            ("requested", 100, 0.5),
+            ("sibling", 100, 0.1),
+            ("collision", 200, 0.9),
+        ]
+    }
+    with plink_writes(ld_by_lead):
+        fig = plot(
+            [frame] if stacked else frame,
+            chrom=1,
+            start=50,
+            end=350,
+            columns=ColumnConfig(pos_col="neglog10p", p_col="p", rs_col="variant"),
+            ld=LDConfig(lead_pos=100, ld_reference_file=bfile),
+            display=DisplayConfig(show_recombination=False, label_top_n=1),
+            panels=PanelInputs(ld_heatmap=heatmap),
+            liftover=LiftoverConfig(
+                lifter=InMemoryLifter(
+                    {("chr1", 99): 999, ("chr1", 199): 999, ("chr1", 299): 1199}
+                )
+            ),
+        )
+    probe = PROBES[backend]
+    assert probe.marker_x(fig, color=get_ld_color(0.5)) == [1200]
+    assert probe.marker_points(fig, color=LEAD_SNP_COLOR) == [(1000, 300)]
+    assert {
+        box.centre[0]
+        for box in probe.boxes(fig, 1)
+        if box.edgecolor == LEAD_SNP_HIGHLIGHT_COLOR.lower()
+    } == {1000}
+    if backend == "matplotlib":
+        assert [label.get_text() for label in fig.axes[0].texts] == ["requested"]
+    pd.testing.assert_frame_equal(frame, original)
+
+
+@pytest.mark.parametrize("backend", BUILTIN_BACKENDS)
+@pytest.mark.parametrize("stacked", [False, True])
+def test_filtered_lead_cannot_borrow_a_variant_at_its_lifted_position(
+    backend, stacked, fake_plink
+):
+    """A filtered lead and an absent lead each skip LD for their own panel."""
+    bfile, plink_writes = fake_plink
+    frame = pd.DataFrame(
+        {
+            "chr": 1,
+            "pos": [100, 200, 300],
+            "p_value": [-1.0, 1e-8, 0.01],
+            "rs": ["lost", "collision", "tail"],
+        },
+        index=[4, 4, 4],
+    )
+    original = frame.copy(deep=True)
+    plotter = LocusZoomPlotter(species=None, backend=backend, plink_path="/mock/plink")
+    options = dict(
+        chrom=1,
+        start=50,
+        end=350,
+        display=DISPLAY,
+        ld=LDConfig(lead_pos=100, ld_reference_file="unused"),
+        liftover=LiftoverConfig(
+            lifter=InMemoryLifter(
+                {
+                    ("chr1", 99): 999,
+                    ("chr1", 199): 999,
+                    ("chr1", 249): 1099,
+                    ("chr1", 299): 1199,
+                }
+            )
+        ),
+        panels=PanelInputs(
+            ld_heatmap=LDHeatmapInput(
+                matrix=pd.DataFrame(np.eye(2)), snp_ids=["collision", "tail"]
+            )
+        ),
+    )
+    with (
+        plink_writes(
+            {
+                "collision": "CHR_A BP_A SNP_A CHR_B BP_B SNP_B R2\n1 200 collision 1 300 tail 0.5\n"
+            }
+        ) as run,
+        pytest.warns(UserWarning) as caught,
+    ):
+        fig = (
+            plotter.plot_stacked(
+                [frame] * 3,
+                lead_positions=[100, 200, 250],
+                ld_reference_files=["unused", bfile, "unused"],
+                **options,
+            )
+            if stacked
+            else plotter.plot(frame, **options)
+        )
+    missing = [(1, 100), (3, 250)] if stacked else [(1, 100)]
+    assert len(caught) == len(missing)
+    probe = PROBES[backend]
+    for warning, (number, position) in zip(caught, missing, strict=True):
+        assert f"LD colouring for panel {number} skipped" in str(warning.message)
+        assert str(position) in str(warning.message)
+        assert warning.filename == __file__
+        assert not probe.marker_x(fig, number - 1, color=LEAD_SNP_COLOR)
+        assert probe.marker_x(fig, number - 1, color=NO_DATA_COLOR) == [1000, 1200]
+    assert not [
+        box
+        for box in probe.boxes(fig, 3 if stacked else 1)
+        if box.edgecolor == LEAD_SNP_HIGHLIGHT_COLOR.lower()
+    ]
+    if stacked:
+        run.assert_called_once()
+        assert probe.marker_x(fig, 1, color=get_ld_color(0.5)) == [1200]
+        assert probe.marker_points(fig, 1, color=LEAD_SNP_COLOR) == [(1000, 8)]
+    else:
+        run.assert_not_called()
+    pd.testing.assert_frame_equal(frame, original)
+
+
+def test_stacked_lift_preserves_each_panels_minimum_width():
+    """One panel can collapse to one target base even when the union is wider."""
+    left = pd.DataFrame({"chr": 1, "pos": [150], "p_value": 0.1})
+    right = pd.DataFrame({"chr": 1, "pos": [100, 200], "p_value": 0.1})
+    lifter = InMemoryLifter({("chr1", 99): 999, ("chr1", 149): 89, ("chr1", 199): 999})
+    fig = LocusZoomPlotter(species=None).plot_stacked(
+        [left, right],
+        chrom=1,
+        start=100,
+        end=200,
+        display=DISPLAY,
+        liftover=LiftoverConfig(lifter=lifter),
+    )
+    assert [ax.get_xlim() for ax in fig.axes] == [(40, 1001), (40, 1001)]
 
 
 def test_same_position_nonlead_variant_is_excluded_from_lead_labels():

@@ -1,13 +1,14 @@
 """Manhattan plot data preparation and chromosome ordering."""
 
 from dataclasses import dataclass
+from math import ulp
 from typing import Mapping, Sequence, Tuple, Union
 
 import colorcet as cc
 import numpy as np
 import pandas as pd
 
-from ._data import prepare_pvalue_data
+from ._data import absolute_positions, prepare_pvalue_data
 from ._plotter_utils import CHROMOSOME_GAP
 from .config import GenomeWideConfig, GenomeWideStyle
 from .exceptions import ValidationError
@@ -18,11 +19,14 @@ from .schemas import (
     qq_weight_spec,
 )
 from .species import Species, resolve_species
-from .utils import normalize_chrom, normalize_chrom_series
-from .validation import check
+from .utils import _unused_column_name, normalize_chrom, normalize_chrom_series
+from .validation import check, resolve_column
 
 # The projected frame's name for the caller's GenomeWideConfig.weight_col.
 QQ_WEIGHT_COL = "_qq_weight"
+
+# Even interactive backends must be able to distinguish adjacent bases.
+_MAX_EXACT_X = 2**53 - 1
 
 ALL_PVALUES_INVALID = (
     "All rows have invalid p-values in column '{p_col}' "
@@ -136,7 +140,7 @@ class GenomeLayout:
         """Lay out the genome axis once for every frame that shares it.
 
         Args:
-            frames: Frames already filtered to plottable rows.
+            frames: Plottable rows with normalized chromosomes and integer positions.
             chrom_col: Column name for chromosome.
             pos_col: Column name for position.
             order: Display order of the known chromosomes. Chromosomes the
@@ -146,43 +150,50 @@ class GenomeLayout:
 
         Returns:
             The shared layout.
+
+        Raises:
+            ValidationError: If the gap or a cumulative position exceeds the
+                exact integer range of the drawing backends.
         """
-        pooled = pd.DataFrame(
-            {
-                "_chrom_str": pd.concat(
-                    [frame[chrom_col].astype(str) for frame in frames],
-                    ignore_index=True,
-                ),
-                "_pos": pd.concat(
-                    [frame[pos_col] for frame in frames], ignore_index=True
-                ),
-            }
+        if not 0 <= gap <= _MAX_EXACT_X:
+            raise ValidationError(f"chrom_gap must be between 0 and {_MAX_EXACT_X}")
+        pooled = pd.concat(
+            [frame[[chrom_col, pos_col]] for frame in frames], ignore_index=True
         )
-        max_by_chrom = pooled.groupby("_chrom_str", sort=False)["_pos"].max()
+        chromosomes = pooled[chrom_col].astype(str)
+        positions = pooled[pos_col]
+        # Use Python integers if a chromosome's total could overflow int64.
+        if int(positions.max()) * len(positions) > np.iinfo(np.int64).max:
+            positions = positions.astype(object)
+        summary = positions.groupby(chromosomes, sort=False).agg(
+            ["min", "max", "sum", "size"]
+        )
+        full_order = tuple(order) + tuple(sorted(set(summary.index) - set(order)))
+        present = [chrom for chrom in full_order if chrom in summary.index]
 
         offsets: dict[str, int] = {}
         max_positions: dict[str, int] = {}
+        centers: dict[str, float] = {}
         cumulative = 0
-        unknown = sorted(set(max_by_chrom.index) - set(order))
-        for chrom in list(order) + unknown:
-            if chrom in max_by_chrom.index:
-                offsets[chrom] = cumulative
-                max_positions[chrom] = int(max_by_chrom[chrom])
-                cumulative += max_positions[chrom] + gap
+        for chrom, _, maximum, total, size in summary.loc[present].itertuples(
+            name=None
+        ):
+            if cumulative + maximum > _MAX_EXACT_X:
+                raise ValidationError(
+                    f"Chromosome {chrom!r} has a cumulative position above "
+                    f"{_MAX_EXACT_X}. Check positions and chrom_gap."
+                )
+            offsets[chrom] = cumulative
+            max_positions[chrom] = maximum
+            # Divide only once, matching the mean of all shifted observations.
+            centers[chrom] = (total + cumulative * size) / size
+            cumulative += maximum + gap
 
-        full_order = tuple(order) + tuple(unknown)
-        chrom_to_idx = {chrom: i for i, chrom in enumerate(full_order)}
-        pooled["_chrom_idx"] = pooled["_chrom_str"].map(
-            lambda x: chrom_to_idx.get(x, len(full_order))
-        )
-        pooled = pooled.sort_values(["_chrom_idx", "_pos"])
-        pooled["_cumulative_pos"] = pooled["_chrom_str"].map(offsets) + pooled["_pos"]
-
-        x_min = pooled["_cumulative_pos"].min()
-        x_max = pooled["_cumulative_pos"].max()
+        x_min = int(summary.at[present[0], "min"])
+        x_max = cumulative - gap
         span = x_max - x_min
-        # Points all at one x would otherwise get a zero-width axis.
-        padding = span * 0.01 if span else max(gap / 2, 1)
+        # Keep the padding representable even for adjacent bases near the limit.
+        padding = max(span * 0.01, ulp(x_max)) if span else max(gap / 2, 1)
         return cls(
             order=full_order,
             offsets=offsets,
@@ -190,9 +201,7 @@ class GenomeLayout:
             colors=dict(
                 zip(full_order, get_chromosome_colors(len(full_order), palette))
             ),
-            centers=pooled.groupby("_chrom_str", sort=False)["_cumulative_pos"]
-            .mean()
-            .to_dict(),
+            centers=centers,
             x_limits=(x_min - padding, x_max + padding),
             total_length=cumulative,
         )
@@ -233,7 +242,7 @@ PanelLayout = Union[GenomeLayout, CategoryLayout]
 class PreparedManhattan:
     """One frame laid out for a Manhattan-style panel, with its layout.
 
-    ``frame`` carries ``neglog10p``, ``_color``, ``x_col`` (the x each point
+    ``frame`` carries ``neglog10p``, ``x_col`` (the x each point
     is drawn at) and ``group_col`` (the chromosome or category that colours
     it), and ``weight_col`` names its QQ weight column, or is None when it
     has none. ``layout`` is the one every frame prepared in the same call shares,
@@ -260,7 +269,7 @@ def prepare_genomewide_frames(
     The boundary for the genome-wide families. Every frame is checked for
     the chromosome, position and p-value columns the config names (and
     ``rs_col`` when given) before any of them is filtered. The rows that
-    survive p-value filtering must carry numeric positions of 1 or more.
+    survive p-value filtering must carry finite positive integer positions.
     Every rule runs on the caller's own column names; only then is a frame
     projected onto the canonical columns, with its chromosome names
     normalised, and laid out.
@@ -281,13 +290,12 @@ def prepare_genomewide_frames(
         One prepared value per input, in the same order, each carrying the
         canonical ``chr``, ``pos`` and ``p_value`` columns (and ``rs`` when
         ``rs_col`` is given, ``_qq_weight`` when ``config.weight_col`` is)
-        and the columns ``_chrom_str``, ``_chrom_idx``, ``_cumulative_pos``,
-        ``neglog10p`` and ``_color``.
+        and the columns ``_cumulative_pos`` and ``neglog10p``.
 
     Raises:
         ValidationError: If a frame is empty or lacks a named column, if no
-            p-value in a frame survives, if a surviving row has a null,
-            non-numeric or below-1 position, if a weight in
+            p-value in a frame survives, if a surviving position is not a
+            finite positive integer, if a weight in
             ``config.weight_col`` is null, non-numeric, or not positive and
             finite, or if neither the species nor ``config.custom_chrom_order``
             names a chromosome order.
@@ -324,9 +332,7 @@ def prepare_genomewide_frames(
     )
     # A frame may name one of its own columns "neglog10p", so the transformed
     # column takes a name none of them has until the projection.
-    neglog_col = "neglog10p"
-    while neglog_col in named:
-        neglog_col += "_"
+    neglog_col = _unused_column_name(pd.Index(named), "neglog10p")
     plottable = [
         prepare_pvalue_data(
             df[named],
@@ -346,7 +352,9 @@ def prepare_genomewide_frames(
     for frame in plottable:
         roles = {
             chrom_col: normalize_chrom_series(frame[config.chrom_col]),
-            pos_col: frame[config.pos_col],
+            pos_col: absolute_positions(
+                frame[config.pos_col], config.pos_col, allow_strings=False
+            ),
             Canonical.P: frame[config.p_col],
         }
         if rs_col is not None:
@@ -368,7 +376,7 @@ def prepare_genomewide_frames(
             _apply_genome_layout(frame, chrom_col, pos_col, layout),
             layout,
             x_col="_cumulative_pos",
-            group_col="_chrom_str",
+            group_col=chrom_col,
             weight_col=None if config.weight_col is None else QQ_WEIGHT_COL,
         )
         for frame in filtered
@@ -382,17 +390,11 @@ def _apply_genome_layout(
     layout: GenomeLayout,
 ) -> pd.DataFrame:
     """Place one filtered frame on the shared genome axis."""
-    result["_chrom_str"] = result[chrom_col].astype(str)
-    chrom_to_idx = {chrom: i for i, chrom in enumerate(layout.order)}
-    result["_chrom_idx"] = result["_chrom_str"].map(
-        lambda x: chrom_to_idx.get(x, len(layout.order))
-    )
-    result = result.sort_values(["_chrom_idx", pos_col])
-    result["_cumulative_pos"] = (
-        result["_chrom_str"].map(layout.offsets) + result[pos_col]
-    )
-    result["_color"] = result["_chrom_str"].map(layout.colors)
-    return result
+    x = result[chrom_col].map(layout.offsets) + result[pos_col]
+    result["_cumulative_pos"] = x
+    # X already orders the chromosomes. Keep ties in input order, including
+    # when source index labels repeat or share a name with a plotted column.
+    return result.iloc[x.to_numpy().argsort(kind="stable")]
 
 
 def prepare_categorical_data(
@@ -413,21 +415,23 @@ def prepare_categorical_data(
         palette: Category colours, or None for the default palette.
 
     Returns:
-        The frame with ``_cat_str``, ``_cat_idx``, ``_x_pos``, ``neglog10p``
-        and ``_color`` columns, and its :class:`CategoryLayout`.
+        The frame with ``p_value``, ``_cat_str``, ``_cat_idx``, ``_x_pos`` and
+        ``neglog10p`` columns, and its :class:`CategoryLayout`.
     """
-    # Validate required columns
-    if category_col not in df.columns:
-        raise ValidationError(f"Column '{category_col}' not found in DataFrame")
-    if p_col not in df.columns:
-        raise ValidationError(f"Column '{p_col}' not found in DataFrame")
+    resolve_column(df, category_col, parameter="category_col")
+    resolve_column(df, p_col, parameter="p_col")
 
+    # Project before scoring so category text survives even if it doubles as p.
+    roles = {"_cat_str": df[category_col], Canonical.P: df[p_col]}
     result = prepare_pvalue_data(
-        df, p_col, "genome-wide", on_empty=ALL_PVALUES_INVALID.format(p_col=p_col)
+        pd.DataFrame(roles),
+        Canonical.P,
+        "genome-wide",
+        on_empty=ALL_PVALUES_INVALID.format(p_col=p_col),
     )
 
     result["_cat_str"] = (
-        result[category_col]
+        result["_cat_str"]
         .astype(object)
         .map(lambda value: "Uncategorised" if pd.isna(value) else str(value))
     )
@@ -448,5 +452,4 @@ def prepare_categorical_data(
             zip(category_order, get_chromosome_colors(len(category_order), palette))
         ),
     )
-    result["_color"] = result["_cat_str"].map(layout.colors)
     return PreparedManhattan(result, layout, x_col="_x_pos", group_col="_cat_str")

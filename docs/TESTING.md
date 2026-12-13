@@ -66,7 +66,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Subject | Owning file |
 |---|---|
 | Regional `LocusZoomPlotter`: construction, plot options, region selection, lead resolution, stacked-list validation | `tests/test_plotter_regional.py` |
-| Automatic gene fetching for the regional gene track | `tests/test_plotter_genes.py` |
+| Automatic gene fetching and supplied exons on the regional gene track | `tests/test_plotter_genes.py` |
 | LD colouring and the LD heatmap panel in regional plots | `tests/test_plotter_ld.py` |
 | The recombination overlay in regional plots | `tests/test_plotter_recombination.py` |
 | Regional plots rendered through each backend | `tests/test_plotter_backends.py` |
@@ -82,7 +82,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | `GenomeWideStyle` across the genome-wide plotters | `tests/test_genomewide_style.py` |
 | The threshold key on Manhattan and Miami panels, on every backend | `tests/test_threshold_legend.py` |
 | `MiamiPlotter` | `tests/test_miami_plotter.py` |
-| `ColocPlotter` | `tests/test_coloc_plotter.py`; the `coloc_plot_spec` contract in `tests/test_coloc.py` |
+| `ColocPlotter` | `tests/test_coloc_plotter.py` for drawing and options, `tests/test_coloc.py` for column validation and coordinate pairing |
 | `LDHeatmapPlotter` | `tests/test_ld_heatmap_plotter.py` |
 | `StatsPlotter`, PheWAS, forest | `tests/test_stats_plotter.py`, `tests/test_phewas.py`, `tests/test_forest.py` |
 | Fine-mapping data and the fine-mapping panel | `tests/test_finemapping.py` |
@@ -116,8 +116,9 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Logging switches and sinks | `tests/test_logging.py` |
 | Loaders | `tests/test_loaders.py` (dispatch, format detection, file paths), one `tests/test_loaders_<family>.py` per loader family |
 | Load-time column contract; the rule engine it runs on | `tests/test_validation_contract.py`; `tests/test_validation.py` |
-| `scripts/example_diff.sh` | `tests/test_example_diff_script.py` |
-| Config migration for notebooks | `tests/test_migrate_to_config_models.py` |
+| Comparing saved and generated exports | `tests/test_example_diff_script.py` |
+| Config migration, conflicts and batch writes | `tests/test_migrate_to_config_models.py` |
+| Import safety and independent gallery scenarios | `tests/test_example_gallery.py` |
 | Suite structure: fixture schemas; documentation contracts (documented commands, the CODEMAP and USER_GUIDE public-API tables) | `tests/test_fixture_hygiene.py`; `tests/test_docs_contract.py` |
 
 `tests/figure_probes.py` is the one probe object per backend (`PROBES`). It translates panel count, tick labels, y-axis range, legend corner and swatch edges, horizontal and vertical lines, rectangles, region highlights, colour-bar titles, scatter marker positions, point alpha, font sizes, marker symbols and hover (values, and each tooltip's fields and number formats) into one vocabulary, and it is the only place in the suite that knows matplotlib's, plotly's or bokeh's figure internals. `marker_symbols`, `has_hover`, `hover_values`, `hover_fields`, `standalone_html` and `json_payload` exist only for the interactive backends. A matplotlib-only test may read the matplotlib `Figure` directly.
@@ -126,7 +127,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 
 Tests assert on public behaviour. These private names are the deliberate exceptions, each because the behaviour has no public handle or because the ADRs make the seam part of the design. A new private import or patch target outside this list needs a reason in review, and ideally a public handle instead.
 
-- **Plan layer** ([ADR 0001](adr/0001-deepen-rendering-seam.md), [ADR 0007](adr/0007-one-figure-plan.md)): `pylocuszoom._figure` (`FigurePlan`, `render_figure`, `RegionHighlight`), the panel classes in `pylocuszoom.panels.*`, built and drawn directly in `test_regional_plan.py`, `test_finemapping.py` and `test_gene_track.py` (including `MiamiRequest`, `AssociationInput` and `AssociationPanel`), and the `RecordingBackend` in `test_rendering_contract.py`.
+- **Plan layer** ([ADR 0001](adr/0001-deepen-rendering-seam.md), [ADR 0007](adr/0007-one-figure-plan.md)): `pylocuszoom._figure` (`FigurePlan`, `render_figure`, `RegionHighlight`), the panel classes in `pylocuszoom.panels.*`, built and drawn directly in `test_regional_plan.py`, `test_finemapping.py` and `test_gene_track.py` (including `MiamiRequest`, `AssociationInput` and `AssociationPanel`), plus `AssociationInput` in `test_ld_enrichment.py`, which `enrich_with_ld` takes, and the `RecordingBackend` in `test_rendering_contract.py`.
 - **Deep internal modules with their own unit tests**, private helpers included (such as `_gene_cache._entry_file` and `_http._with_retries`, and `_http._stream_to` as a patch target): `_gene_cache`, `_gene_source`, `_http`, `_data`, `_liftover`, `_ld_enrichment`, `_plotter_utils`, `panels._shared` (`add_significance_line`, in `tests/test_plotter_utils.py`), `backends._coerce`, `plotly_layout`.
 - **I/O boundaries patched where they are looked up**: `pylocuszoom._http.requests.get` and `_http.time.sleep` (HTTP), `subprocess.run` through `fake_plink` (PLINK), `pylocuszoom.ld.find_plink`, `pylocuszoom._ld_enrichment.calculate_ld`, the `pylocuszoom.recombination` download and directory functions, and `pylocuszoom._liftover.stream_file` through the `serve_chain` fixture (chain downloads). A test that reads or fills the managed cache takes the `cache_home` fixture, which points `XDG_CACHE_HOME` at the test's directory.
 - **Pure private helpers pinned for their edge cases**: `recombination._stage_archive` and `_publish_map_generation` (archive safety), `ld._resolve_plink` and `_add_species_flags`, `loaders.gwas._detect_format`, `colors._find_eqtl_bin`, `panels.coloc._get_effect_agreement_color`, `bokeh_backend._create_color_palette`, `utils._platform_cache_base`.

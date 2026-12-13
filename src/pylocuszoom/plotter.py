@@ -10,14 +10,13 @@ Supports multiple backends:
 """
 
 import warnings
-from dataclasses import replace
 from typing import Any, Callable, List, Optional, TypeVar, Union
 
 import pandas as pd
 
 from ._figure import FigurePlan, render_figure
 from ._ld_enrichment import enrich_with_ld
-from ._liftover import CoordinateLifter, lift_window
+from ._liftover import CoordinateLifter, PanelLiftInput, lift_window
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
     UNSET,
@@ -47,6 +46,7 @@ from .logging import logger
 from .panels import (
     AssociationInput,
     AssociationPanel,
+    AssociationSource,
     RegionalPanel,
     ld_heatmap_panels,
     optional_panels,
@@ -250,15 +250,14 @@ class LocusZoomPlotter:
 
         Raises:
             ValidationError: On an invalid region or a contradictory config,
-                a missing required GWAS column, or when no SNP in the region
-                lifts to the target build.
+                a missing required GWAS column, a threshold outside (0, 1],
+                or when no SNP in the region lifts to the target build.
             pylocuszoom.exceptions.PlinkError: When PLINK itself fails
                 (not found, timeout, non-zero exit, corrupt ``.bed``, missing
                 output). LD that cannot colour the panel, because PLINK found
-                no pairs for a singleton lead or the frame has no usable
-                variant ids, is a warning and the plot is drawn without LD
-                colouring; so is an unavailable gene track or recombination
-                overlay.
+                no pairs, the requested lead has no plottable row, or the
+                reference repeats a variant ID, emits one warning per affected
+                panel. The plot still draws without that panel's LD colouring.
 
         Example:
             >>> from pylocuszoom import LDConfig, PanelInputs
@@ -279,80 +278,14 @@ class LocusZoomPlotter:
             ld=ld,
             panels=panels,
         )
-        lifter = liftover.resolve()
-        lead_rows = None
-        if lifter is not None:
-            [gwas_df], region, [ld], [lead_rows] = self._lift(
-                [gwas_df], config.region, columns, [ld], lifter
-            )
-            config = config.model_copy(update={"region": region, "ld": ld})
         return self._render_regional(
             config,
-            [
-                AssociationInput.prepare(
-                    gwas_df, config.region, columns, ld, lead_rows=lead_rows
-                )
-            ],
-            threshold=resolve_threshold(
-                significance_threshold, self.genomewide_threshold
-            ),
+            [gwas_df],
+            liftover=liftover,
+            threshold=significance_threshold,
             label_top_n=5,
             association_height=display.figsize[1] * 0.6,
             min_figure_height=0.0,
-            recomb_lifter=lifter if liftover.lift_recombination else None,
-        )
-
-    def _lift(
-        self,
-        frames: List[pd.DataFrame],
-        region: RegionConfig,
-        columns: ColumnConfig,
-        lds: List[LDConfig],
-        lifter: CoordinateLifter,
-    ) -> tuple[
-        List[pd.DataFrame], RegionConfig, List[LDConfig], List[Optional[pd.Index]]
-    ]:
-        """Lift validated source-build panels to the plotter's build.
-
-        Returns the lifted frames, the lifted window, each panel's LD
-        config with its lead lifted, and the surviving rows at each requested
-        source lead. A lead the lift drops is auto-detected
-        instead, unless the panel computes LD from a fileset, which needs
-        the lead; that is an error rather than a warning the next check
-        would contradict.
-        """
-        window = lift_window(
-            frames,
-            chrom=region.chrom,
-            start=region.start,
-            end=region.end,
-            chrom_col=columns.chrom_col,
-            pos_col=columns.pos_col,
-            lead_positions=[ld.lead_pos for ld in lds],
-            lifter=lifter,
-            build=self.genome_build,
-        )
-        notes = list(window.notes)
-        for ld, drop in zip(lds, window.lead_drops):
-            if drop is None:
-                continue
-            dropped = drop.describe(region.chrom, ld.lead_pos, self.genome_build)
-            if ld.ld_reference_file:
-                raise ValidationError(
-                    f"{dropped}, and LD from ld_reference_file needs a lead; "
-                    "pass another lead or drop ld_reference_file"
-                )
-            notes.append(f"{dropped}; the lead is auto-detected instead")
-        for note in dict.fromkeys(notes):
-            warnings.warn(note, stacklevel=3)
-        return (
-            window.frames,
-            RegionConfig(chrom=region.chrom, start=window.start, end=window.end),
-            [
-                ld.model_copy(update={"lead_pos": lead})
-                for ld, lead in zip(lds, window.lead_positions)
-            ],
-            window.lead_rows,
         )
 
     def plot_stacked(
@@ -397,7 +330,8 @@ class LocusZoomPlotter:
 
         Raises:
             ValidationError: If ``gwas_dfs`` is empty, a per-panel list has a
-                different length, or a panel computes LD without a lead.
+                different length, a panel computes LD without a lead, or a
+                threshold is outside (0, 1].
 
         Example:
             >>> fig = plotter.plot_stacked(
@@ -424,70 +358,82 @@ class LocusZoomPlotter:
             panel_labels=panel_labels,
             ld_reference_files=ld_reference_files,
         )
-        panel_lds = config.panel_lds()
-        lifter = liftover.resolve()
-        panel_lead_rows: List[Optional[pd.Index]] = [None] * len(gwas_dfs)
-        if lifter is not None:
-            gwas_dfs, region, panel_lds, panel_lead_rows = self._lift(
-                gwas_dfs, config.region, columns, panel_lds, lifter
-            )
-            config = config.model_copy(update={"region": region})
-        association = [
-            AssociationInput.prepare(
-                frame,
-                config.region,
-                columns,
-                panel_ld,
-                panel_labels[index] if panel_labels is not None else None,
-                lead_rows=lead_rows,
-            )
-            for index, (frame, panel_ld, lead_rows) in enumerate(
-                zip(gwas_dfs, panel_lds, panel_lead_rows)
-            )
-        ]
         return self._render_regional(
             config,
-            association,
-            threshold=resolve_threshold(
-                significance_threshold, self.genomewide_threshold
-            ),
+            gwas_dfs,
+            liftover=liftover,
+            threshold=significance_threshold,
             label_top_n=3,
             association_height=2.5,
             min_figure_height=display.figsize[1],
-            recomb_lifter=lifter if liftover.lift_recombination else None,
         )
+
+    def _prepare_associations(
+        self,
+        config: PlotConfig,
+        frames: List[pd.DataFrame],
+        lifter: Optional[CoordinateLifter],
+    ) -> tuple[RegionConfig, List[AssociationInput]]:
+        """Select each panel once, then resolve its lead in the shared window."""
+        region = config.region
+        labels = config.panel_labels if isinstance(config, StackedPlotConfig) else None
+        sources = [
+            AssociationSource.select(frame, region, config.columns, ld, label)
+            for frame, ld, label in zip(
+                frames, config.panel_lds(), labels or [None] * len(frames), strict=True
+            )
+        ]
+        if lifter is None:
+            return region, [source.prepare() for source in sources]
+
+        window = lift_window(
+            (PanelLiftInput(source.data, source.ld.lead_pos) for source in sources),
+            chrom=region.chrom,
+            start=region.start,
+            end=region.end,
+            lifter=lifter,
+            build=self.genome_build,
+        )
+        notes = list(window.notes)
+        prepared = []
+        for source, lifted in zip(sources, window.panels, strict=True):
+            if lifted.drop is not None:
+                dropped = lifted.drop.describe(
+                    region.chrom, source.ld.lead_pos, self.genome_build
+                )
+                if source.ld.ld_reference_file is not None:
+                    raise ValidationError(
+                        f"{dropped}, and LD from ld_reference_file needs a lead; "
+                        "pass another lead or drop ld_reference_file"
+                    )
+                notes.append(f"{dropped}; the lead is auto-detected instead")
+            prepared.append(source.prepare(lifted))
+        for note in dict.fromkeys(notes):
+            warnings.warn(note, stacklevel=4)
+        target = RegionConfig(chrom=region.chrom, start=window.start, end=window.end)
+        return target, prepared
 
     def _render_regional(
         self,
         config: PlotConfig,
-        association_inputs: List[AssociationInput],
+        frames: List[pd.DataFrame],
         *,
-        threshold: Optional[float],
+        liftover: LiftoverConfig,
+        threshold: ThresholdArg,
         label_top_n: int,
         association_height: float,
         min_figure_height: float,
-        recomb_lifter: Optional[CoordinateLifter] = None,
     ) -> Any:
-        """Build the panel plan for one regional figure and render it.
+        """Prepare and render a regional figure, validating all panels before PLINK.
 
-        ``plot()`` and ``plot_stacked()`` differ only in how they resolve
-        their per-panel lists and in per-panel policy: how many SNPs to
-        label, the association panels' height and the floor on the figure
-        height. Everything else is here. The optional panels are built, and
-        their frames validated, before PLINK runs for LD.
-
-        Args:
-            config: Validated region, column, display, LD, and panel settings.
-            association_inputs: Selected frames and resolved options, one per panel.
-            threshold: Resolved p-value for the significance line, or None.
-            label_top_n: SNPs to label per panel when the display config
-                leaves it unset.
-            association_height: Height-ratio units for each association panel.
-            min_figure_height: Floor on the figure height in inches.
-            recomb_lifter: Lifter for the plotter-loaded recombination maps,
-                or None to use the registered chain.
+        Single and stacked plots share the data path. Their label counts,
+        association heights and minimum figure heights differ.
         """
-        region, inputs = config.region, config.panels
+        threshold = resolve_threshold(threshold, self.genomewide_threshold)
+        lifter = liftover.resolve()
+        region, association_inputs = self._prepare_associations(config, frames, lifter)
+        recomb_lifter = lifter if liftover.lift_recombination else None
+        inputs = config.panels
         display = config.display.with_defaults(
             label_top_n=label_top_n, auto_genes=self._auto_genes
         )
@@ -591,37 +537,20 @@ class LocusZoomPlotter:
             enriched = _optional_layer(
                 f"LD colouring for panel {index + 1}",
                 lambda: enrich_with_ld(
-                    request.data,
-                    reference_file=request.ld_reference_file,
-                    lead_index=request.lead_index,
-                    ld_col=request.ld_col,
-                    rs_col=request.rs_col,
-                    start=region.start,
-                    end=region.end,
-                    plink_path=self.plink_path,
-                    species=self.species,
-                    protected_columns=(
-                        request.columns.chrom_col,
-                        request.columns.pos_col,
-                        request.columns.p_col,
-                        request.rs_col,
-                    ),
+                    request, region, plink_path=self.plink_path, species=self.species
                 ),
                 EmptyLDOutputError,
                 LDUnavailableError,
             )
-            if enriched is not None:
-                data, ld_col = enriched
-                request = replace(request, data=data, ld_col=ld_col)
             panels.append(
-                AssociationPanel.from_input(
-                    request,
+                AssociationPanel(
+                    prepared=request if enriched is None else enriched,
                     region=region,
                     display=display,
-                    threshold=threshold,
+                    genomewide_threshold=threshold,
                     height=height,
                     recomb_df=recomb_df if index == 0 else None,
-                    is_top=index == 0,
+                    add_ld_legend=index == 0,
                 )
             )
         return panels

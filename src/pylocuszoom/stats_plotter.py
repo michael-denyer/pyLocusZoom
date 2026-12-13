@@ -9,7 +9,6 @@ from numbers import Real
 from sys import float_info
 from typing import Any, Optional, Tuple
 
-from ._data import prepare_pvalue_data
 from ._figure import FigurePlan, render_figure
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
@@ -89,6 +88,9 @@ class StatsPlotter:
         Returns:
             Figure object (type depends on backend).
 
+        Raises:
+            ValidationError: If the threshold is outside (0, 1].
+
         Example:
             >>> fig = plotter.plot_phewas(
             ...     phewas_df,
@@ -125,9 +127,7 @@ class StatsPlotter:
             raise PheWASValidationError("effect_null must be a finite number")
 
         panel = PhewasPanel.from_frame(
-            prepare_pvalue_data(
-                phewas_df, p_col, "phewas", error_class=PheWASValidationError
-            ),
+            phewas_df,
             variant_id=variant_id,
             phenotype_col=phenotype_col,
             p_col=p_col,

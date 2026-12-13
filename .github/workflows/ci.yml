@@ -137,7 +137,9 @@ jobs:
         run: uv run --no-sync pytest
 
   examples:
-    runs-on: ubuntu-24.04
+    # Match the platform of the tracked exports. NumPy's vector maths and
+    # PNG encoding vary across platforms, even with identical wheel versions.
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -151,7 +153,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install dependencies
-        run: uv sync --locked --extra dev
+        run: uv sync --locked --extra dev --python 3.11
 
       - name: Download canine recombination maps
         run: >-
@@ -160,12 +162,17 @@ jobs:
 
       # The generator fails on any UserWarning, so a skipped overlay fails the job.
       - name: Generate example exports
+        env:
+          MPLBACKEND: Agg
         run: |
           out="$RUNNER_TEMP/example-exports"
           mkdir -p "$out/examples/matplotlib" "$out/examples/plotly" "$out/examples/bokeh"
           cd "$out"
           uv run --locked --extra dev --project "$GITHUB_WORKSPACE" \
             python "$GITHUB_WORKSPACE/examples/generate_example_plots.py"
+
+      - name: Compare rendered and tracked examples
+        run: bash scripts/example_diff.sh --generated "$RUNNER_TEMP/example-exports"
 
       - name: Execute notebook
         run: uv run --locked --extra dev python scripts/execute_notebook.py examples/getting_started.ipynb

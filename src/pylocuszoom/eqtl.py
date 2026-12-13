@@ -4,12 +4,11 @@ Provides utilities for loading, validating, and preparing expression
 quantitative trait loci (eQTL) data for overlay on regional plots.
 """
 
-from numbers import Real
 from typing import List, Optional
 
 import pandas as pd
 
-from ._data import P_VALUE_MAX, absolute_positions, prepare_pvalue_data
+from ._data import absolute_positions, prepare_pvalue_data, validate_threshold
 from .exceptions import EQTLValidationError
 from .logging import logger
 from .schemas import Canonical, eqtl_plot_spec
@@ -222,8 +221,9 @@ def calculate_colocalization_overlap(
             positions are not finite positive integers, or chromosomes are
             missing or contradict the declared common chromosome.
     """
-    if not isinstance(p_threshold, Real) or not 0 < p_threshold <= P_VALUE_MAX:
-        raise EQTLValidationError("p_threshold must be in (0, 1]")
+    p_threshold = validate_threshold(
+        p_threshold, parameter="p_threshold", error_class=EQTLValidationError
+    )
     chromosome = normalize_chrom(common_chrom) if common_chrom is not None else None
     gwas = _overlap_coordinates(
         gwas_df, gwas_pos_col, gwas_p_col, gwas_chrom_col, chromosome

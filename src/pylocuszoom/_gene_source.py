@@ -35,12 +35,24 @@ EXON_COLUMNS = (
     "exon_id",
     "transcript_id",
     "assembly",
+    "gene_id",
+    "strand",
 )
 
+# An identifier such as "001" or "NA" is literal text in the source.
+ANNOTATION_DTYPES = {
+    column: "int64" if column in ("start", "end") else str
+    for column in set(GENE_COLUMNS + EXON_COLUMNS)
+}
 
-def empty_frame(columns: tuple[str, ...]) -> pd.DataFrame:
-    """Build the empty frame for a schema, columns and all."""
-    return pd.DataFrame(columns=list(columns))
+
+def annotation_frame(records: list[dict], columns: tuple[str, ...]) -> pd.DataFrame:
+    """Use the same text representation for source JSON nulls and empty CSV fields."""
+    frame = pd.DataFrame(records, columns=columns)
+    for column in columns:
+        if ANNOTATION_DTYPES[column] is str:
+            frame[column] = frame[column].astype("string").fillna("").astype(str)
+    return frame
 
 
 class GeneAnnotations(NamedTuple):
@@ -56,7 +68,9 @@ class GeneAnnotations(NamedTuple):
 
 def empty_annotations() -> "GeneAnnotations":
     """Build the annotations for a region that has none, columns and all."""
-    return GeneAnnotations(empty_frame(GENE_COLUMNS), empty_frame(EXON_COLUMNS))
+    return GeneAnnotations(
+        annotation_frame([], GENE_COLUMNS), annotation_frame([], EXON_COLUMNS)
+    )
 
 
 FetchFn = Callable[[str, int, int], GeneAnnotations]

@@ -1,7 +1,10 @@
 """Tests for the GWAS summary-statistic file loaders."""
 
+import io
+
 import pytest
 
+from pylocuszoom.exceptions import LoaderValidationError
 from pylocuszoom.loaders import (
     load_bolt_lmm,
     load_gemma,
@@ -11,6 +14,12 @@ from pylocuszoom.loaders import (
     load_regenie,
     load_saige,
 )
+
+
+@pytest.mark.parametrize("value", ["wrong", "inf", "-1", "NA", "True"])
+def test_regenie_bad_log_score_names_source(value):
+    with pytest.raises(LoaderValidationError, match="LOG10P"):
+        load_regenie(io.StringIO(f"CHROM GENPOS ID LOG10P\n1 100 a {value}\n"))
 
 
 class TestPLINKLoader:

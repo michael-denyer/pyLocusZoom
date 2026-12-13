@@ -53,6 +53,44 @@ def split_lifter(tmp_path):
 class TestLiftoverRegion:
     """The public region liftover behind regional plots across builds."""
 
+    @pytest.mark.parametrize(
+        "value",
+        [100.75, "100.000000000000001", float("inf"), pd.NA, True, 0, 2**63, 10**310],
+    )
+    @pytest.mark.parametrize("role", ["bp", "lead_pos"])
+    def test_coordinates_are_validated_before_lifting(self, role, value):
+        frame = pd.DataFrame(
+            {"bp": pd.Series([value if role == "bp" else 100], dtype=object)}
+        )
+        lifter = InMemoryLifter({("chr1", 99): 199})
+        with pytest.raises(ValidationError, match=role):
+            liftover_region(
+                frame,
+                chrom=1,
+                lifter=lifter,
+                pos_col="bp",
+                lead_pos=value if role == "lead_pos" else 100,
+            )
+
+    @pytest.mark.parametrize("columns", [["other"], ["bp", "bp"]])
+    def test_position_needs_one_unambiguous_column(self, columns):
+        frame = pd.DataFrame([[100] * len(columns)], columns=columns)
+        with pytest.raises(ValidationError, match="bp"):
+            liftover_region(frame, chrom=1, lifter=InMemoryLifter({}), pos_col="bp")
+
+    def test_numeric_strings_are_ordered_as_positions(self):
+        frame = pd.DataFrame({"pos": ["100", "20"]})
+        lifter = InMemoryLifter({("chr1", 99): 199, ("chr1", 19): 119})
+        result = liftover_region(frame, chrom=1, lifter=lifter)
+        assert result.lifted_df["pos"].tolist() == [200, 120]
+        assert result.is_collinear
+
+    @pytest.mark.parametrize("target", [100.75, float("inf"), -1, 2**63 - 1])
+    def test_lifter_cannot_supply_an_invalid_target(self, target):
+        lifter = InMemoryLifter({("chr1", 99): target})
+        with pytest.raises(ValidationError, match="target"):
+            liftover_region(pd.DataFrame({"pos": [100]}), chrom=1, lifter=lifter)
+
     @pytest.fixture
     def region_df(self):
         return pd.DataFrame(
@@ -843,13 +881,13 @@ def _lift_cases(draw, identity=False):
 
 def _lift(start, end, frames, leads, lifter):
     return lift_window(
-        frames,
+        (
+            (frame.loc[frame["pos"].between(start, end)], lead)
+            for frame, lead in zip(frames, leads, strict=True)
+        ),
         chrom=1,
         start=start,
         end=end,
-        chrom_col="chr",
-        pos_col="pos",
-        lead_positions=leads,
         lifter=lifter,
         build=None,
     )
@@ -867,19 +905,24 @@ class TestLiftWindowProperties:
 
         _, _, frames, leads, _ = case
         assert 1 <= window.start < window.end
-        for frame in window.frames:
-            assert window.start <= frame["pos"].min()
-            assert frame["pos"].max() <= window.end
-        for source, lifted, source_lead, lead, drop in zip(
-            frames, window.frames, leads, window.lead_positions, window.lead_drops
+        for source, source_lead, panel in zip(
+            frames, leads, window.panels, strict=True
         ):
-            # A requested lead is handed on or carries the reason it was not.
-            assert (drop is None) == (source_lead is None or lead is not None)
-            if lead is None:
+            lifted = panel.result.lifted_df
+            assert window.start <= lifted["pos"].min()
+            assert lifted["pos"].max() <= window.end
+            assert panel.result.source_lead_pos == source_lead
+            if source_lead is None or panel.drop is not None:
+                assert panel.source_lead_rows is None
                 continue
+            lead = panel.result.lead_pos
             assert window.start <= lead <= window.end
+            positions = source.loc[lifted.index, "pos"]
+            assert panel.source_lead_rows.equals(
+                positions.index[positions.eq(source_lead)]
+            )
             # Only a lead that is a lifted row may share a lifted row's position.
-            if source_lead not in source.loc[lifted.index, "pos"].tolist():
+            if panel.source_lead_rows.empty:
                 assert lead not in lifted["pos"].tolist()
 
     @given(_lift_cases(identity=True))
@@ -890,9 +933,9 @@ class TestLiftWindowProperties:
         window = _lift(*case)
 
         assert (window.start, window.end) == (start, end)
-        for before, after in zip(frames, window.frames):
+        for before, panel in zip(frames, window.panels, strict=True):
             in_region = before[before["pos"].between(start, end)]
-            assert after["pos"].tolist() == in_region["pos"].tolist()
+            assert panel.result.lifted_df["pos"].tolist() == in_region["pos"].tolist()
 
 
 class TestLiftWindowLeads:
@@ -910,8 +953,8 @@ class TestLiftWindowLeads:
         window = _lift(50, 250, [frame], [150], lifter)
 
         assert (window.start, window.end) == (50, 250)
-        assert window.lead_positions == [None]
-        assert window.lead_drops == [LeadDrop.OUTSIDE_WINDOW]
+        assert window.panels[0].source_lead_rows is None
+        assert window.panels[0].drop is LeadDrop.OUTSIDE_WINDOW
         assert window.notes == ()
 
     def test_a_lead_that_is_no_row_lifting_onto_a_snp_is_dropped_with_a_note(
@@ -923,9 +966,9 @@ class TestLiftWindowLeads:
 
         window = _lift(50, 250, [frame], [150], lifter)
 
-        assert window.frames[0]["pos"].tolist() == [100, 300]
-        assert window.lead_positions == [None]
-        assert window.lead_drops == [LeadDrop.ON_ANOTHER_SNP]
+        assert window.panels[0].result.lifted_df["pos"].tolist() == [100, 300]
+        assert window.panels[0].source_lead_rows is None
+        assert window.panels[0].drop is LeadDrop.ON_ANOTHER_SNP
         assert window.notes == ()
 
     def test_a_lead_that_does_not_lift_is_dropped_with_its_reason(self, frame):
@@ -933,8 +976,8 @@ class TestLiftWindowLeads:
 
         window = _lift(50, 250, [frame], [150], lifter)
 
-        assert window.lead_positions == [None]
-        assert window.lead_drops == [LeadDrop.UNLIFTED]
+        assert window.panels[0].source_lead_rows is None
+        assert window.panels[0].drop is LeadDrop.UNLIFTED
 
     def test_each_reason_reads_as_a_sentence_about_the_lead(self):
         assert [drop.describe(1, 150, None) for drop in LeadDrop] == [
@@ -950,6 +993,7 @@ class TestLiftWindowLeads:
 
         window = _lift(50, 250, [frame], [200], lifter)
 
-        assert window.lead_positions == [300]
-        assert window.lead_drops == [None]
+        assert window.panels[0].result.lead_pos == 300
+        assert window.panels[0].source_lead_rows.tolist() == [1]
+        assert window.panels[0].drop is None
         assert window.notes == ()

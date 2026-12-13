@@ -9,9 +9,11 @@ only code above ``backends/`` that creates a figure or finalizes its layout.
 """
 
 from dataclasses import dataclass
+from numbers import Real
 from typing import Any, List, Literal, Optional, Protocol, Sequence, Tuple
 
 from .backends.base import PlotBackend
+from .exceptions import ValidationError
 
 
 class Panel(Protocol):
@@ -74,17 +76,48 @@ class FigurePlan:
     top: float = 0.95
     hspace: Optional[float] = 0.08
 
+    def validated_row_count(self) -> int:
+        """Check the grid and its ratios before allocating any axes."""
+        if not self.panels:
+            raise ValidationError("Figure plan must contain at least one panel")
+        if type(self.n_cols) is not int or self.n_cols < 1:
+            raise ValidationError("n_cols must be a positive integer")
+        rows, remainder = divmod(len(self.panels), self.n_cols)
+        if remainder:
+            raise ValidationError(
+                f"{len(self.panels)} panels do not fill complete rows of {self.n_cols}"
+            )
+        for name, ratios, count in (
+            ("height_ratios", self.height_ratios, rows),
+            ("width_ratios", self.width_ratios, self.n_cols),
+        ):
+            if ratios is not None and (
+                len(ratios) != count
+                or any(
+                    isinstance(r, bool)
+                    or not isinstance(r, Real)
+                    or not 0 < r < float("inf")
+                    for r in ratios
+                )
+            ):
+                raise ValidationError(
+                    f"{name} must have {count} positive finite values"
+                )
+        return rows
+
 
 def render_figure(backend: PlotBackend, plan: FigurePlan) -> Any:
     """Create the figure a plan describes, draw its panels, and finalize it.
 
     Raises:
-        ValueError: If the plan has no panels.
+        ValidationError: If the grid or its ratios are invalid, or the backend
+            does not return one axis per panel.
     """
-    if not plan.panels:
-        raise ValueError("Figure plan must contain at least one panel")
-
     fig, axes = _create_figure(backend, plan)
+    if len(axes) != len(plan.panels):
+        raise ValidationError(
+            f"Backend returned {len(axes)} axes for {len(plan.panels)} panels"
+        )
     for ax, panel in zip(axes, plan.panels):
         panel.draw(backend, ax)
 
@@ -122,15 +155,15 @@ def render_figure(backend: PlotBackend, plan: FigurePlan) -> Any:
 
 def _create_figure(backend: PlotBackend, plan: FigurePlan) -> Tuple[Any, List[Any]]:
     """Create a vertical stack for a one-column plan, or a grid."""
-    n_panels = len(plan.panels)
+    n_rows = plan.validated_row_count()
     if plan.n_cols == 1:
         return backend.create_figure(
-            height_ratios=plan.height_ratios or [1.0] * n_panels,
+            height_ratios=plan.height_ratios or [1.0] * n_rows,
             figsize=plan.figsize,
             sharex=plan.sharex,
         )
     return backend.create_figure_grid(
-        n_rows=n_panels // plan.n_cols,
+        n_rows=n_rows,
         n_cols=plan.n_cols,
         width_ratios=plan.width_ratios,
         height_ratios=plan.height_ratios,

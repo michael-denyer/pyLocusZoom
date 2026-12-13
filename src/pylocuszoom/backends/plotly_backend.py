@@ -26,6 +26,7 @@ from .plotly_layout import (
     _Panel,
     _SecondaryAxis,
     configure_legend,
+    next_legend_key,
     secondary_axis_key,
     x_range,
 )
@@ -58,6 +59,42 @@ _AXIS_STYLE = dict(
 _LEFT_MARGIN = 0.08
 _RIGHT_MARGIN = 0.95
 _BOTTOM_MARGIN = 0.1
+
+
+def _subplots(
+    n_rows: int,
+    n_cols: int,
+    *,
+    figsize: Tuple[float, float],
+    height_ratios: Optional[List[float]],
+    width_ratios: Optional[List[float]] = None,
+    sharex: bool = False,
+    row_spacing: float,
+) -> Tuple[go.Figure, List[_Panel]]:
+    """Build the row-major panel handles and style their axes once."""
+    # Leave at least half the paper for the panels on large figures.
+    fig = make_subplots(
+        rows=n_rows,
+        cols=n_cols,
+        shared_xaxes=sharex,
+        column_widths=normalize_ratios(width_ratios),
+        row_heights=normalize_ratios(height_ratios),
+        horizontal_spacing=min(0.08, 0.5 / max(1, n_cols - 1)),
+        vertical_spacing=min(row_spacing, 0.5 / max(1, n_rows - 1)),
+    )
+    width, height = pixels(figsize)
+    fig.update_layout(
+        width=width, height=height, showlegend=True, template="plotly_white"
+    )
+    panels = []
+    for row in range(1, n_rows + 1):
+        for col in range(1, n_cols + 1):
+            panel = _Panel(fig, row, col, n_cols)
+            fig.update_layout(
+                **{panel.axis("xaxis"): _AXIS_STYLE, panel.axis("yaxis"): _AXIS_STYLE}
+            )
+            panels.append(panel)
+    return fig, panels
 
 
 def _legend_glyph(entry: LegendEntry) -> dict:
@@ -105,32 +142,14 @@ class PlotlyBackend:
         sharex: bool = True,
     ) -> Tuple[go.Figure, List[_Panel]]:
         """Create a figure with one panel per height ratio."""
-        n_panels = len(height_ratios)
-        width_px, height_px = pixels(figsize)
-        row_heights = normalize_ratios(height_ratios)
-
-        fig = make_subplots(
-            rows=n_panels,
-            cols=1,
-            shared_xaxes=sharex,
-            vertical_spacing=0.02,
-            row_heights=row_heights,
+        return _subplots(
+            len(height_ratios),
+            1,
+            figsize=figsize,
+            height_ratios=height_ratios,
+            sharex=sharex,
+            row_spacing=0.02,
         )
-
-        fig.update_layout(
-            width=width_px,
-            height=height_px,
-            showlegend=True,
-            template="plotly_white",
-        )
-
-        for row in range(1, n_panels + 1):
-            panel = _Panel(fig, row)
-            fig.update_layout(
-                **{panel.axis("xaxis"): _AXIS_STYLE, panel.axis("yaxis"): _AXIS_STYLE}
-            )
-
-        return fig, [_Panel(fig, row) for row in range(1, n_panels + 1)]
 
     def create_figure_grid(
         self,
@@ -141,43 +160,14 @@ class PlotlyBackend:
         figsize: Tuple[float, float] = (12.0, 8.0),
     ) -> Tuple[go.Figure, List[_Panel]]:
         """Create a figure with a grid of subplots."""
-        width_px, height_px = pixels(figsize)
-        column_widths = normalize_ratios(width_ratios)
-        row_heights_norm = normalize_ratios(height_ratios)
-        # Reserve at least half of the drawing area for rows on tall grids.
-        vertical_spacing = min(0.08, 0.5 / max(1, n_rows - 1))
-
-        fig = make_subplots(
-            rows=n_rows,
-            cols=n_cols,
-            column_widths=column_widths,
-            row_heights=row_heights_norm,
-            horizontal_spacing=0.08,
-            vertical_spacing=vertical_spacing,
+        return _subplots(
+            n_rows,
+            n_cols,
+            figsize=figsize,
+            height_ratios=height_ratios,
+            width_ratios=width_ratios,
+            row_spacing=0.08,
         )
-
-        fig.update_layout(
-            width=width_px,
-            height=height_px,
-            showlegend=True,
-            template="plotly_white",
-        )
-
-        for row in range(1, n_rows + 1):
-            for col in range(1, n_cols + 1):
-                panel = _Panel(fig, row, col, n_cols)
-                fig.update_layout(
-                    **{
-                        panel.axis("xaxis"): _AXIS_STYLE,
-                        panel.axis("yaxis"): _AXIS_STYLE,
-                    }
-                )
-
-        return fig, [
-            _Panel(fig, row, col, n_cols)
-            for row in range(1, n_rows + 1)
-            for col in range(1, n_cols + 1)
-        ]
 
     def scatter(
         self,
@@ -630,11 +620,7 @@ class PlotlyBackend:
         legends coexist on one figure, positioned per panel row.
         """
         fig = ax.fig
-        # to_plotly_json reports only legends that have been configured, so the
-        # count of existing ones gives the next free key.
-        existing = [k for k in fig.to_plotly_json()["layout"] if k.startswith("legend")]
-        count = len(existing) + 1
-        legend_key = "legend" if count == 1 else f"legend{count}"
+        legend_key = next_legend_key(fig.layout)
         for entry in entries:
             fig.add_trace(
                 go.Scatter(
