@@ -157,7 +157,10 @@ def _direct_binding(
 class _Bindings:
     """Track only bindings established so far, independently in each lexical scope."""
 
-    def __init__(self, wrapper: MetadataWrapper, previous: dict[str, str]):
+    def __init__(
+        self, wrapper: MetadataWrapper, previous: dict[str, str], *, notebook: bool
+    ):
+        self.notebook = notebook
         self.parents = wrapper.resolve(ParentNodeProvider)
         self.scopes = wrapper.resolve(ScopeProvider)
         self.contexts = wrapper.resolve(ExpressionContextProvider)
@@ -166,6 +169,7 @@ class _Bindings:
         self.names = {scope: {} for scope in set(self.scopes.values())}
         self.names[self.module] = previous
         self.invalidations = {}
+        self.indirect_writes: set[str | None] = set()
         self.imports = {}
         for scope in self.names:
             for binding in scope.assignments:
@@ -191,6 +195,13 @@ class _Bindings:
                 and node.func.value in {"exec", "eval", "globals", "locals", "vars"}
             ):
                 self._forget_at(node)
+            elif isinstance(node, cst.Attribute) and self.contexts.get(node) in (
+                ExpressionContext.STORE,
+                ExpressionContext.DEL,
+            ):
+                root = (get_full_name_for_node(node) or "").partition(".")[0]
+                if root:
+                    self._forget_at(node, root)
             elif isinstance(node, cst.Name) and (
                 self.contexts.get(node) == ExpressionContext.DEL
                 or (isinstance(parent, cst.NamedExpr) and parent.target is node)
@@ -207,6 +218,8 @@ class _Bindings:
         The next iteration can observe a write even before the first line of
         the loop body. Unknown scopes or names invalidate all possible targets.
         """
+        if scope is None:
+            self.indirect_writes.add(name)
         self.invalidations.setdefault(node, set()).add((scope, name))
         parent = self.parents.get(node)
         while parent is not None:
@@ -228,9 +241,13 @@ class _Bindings:
             return ""
         owner = next(iter(owners), self.module)
         # A closure reads outer names when called, possibly after rebinding.
-        # Only a single unambiguous import is evidence across that boundary.
+        # Check the whole unit for writes missing from ScopeProvider. A later
+        # notebook cell can also change a global before the function runs.
         if owner is not scope and (
-            len(declarations) != 1
+            (self.notebook and owner is self.module)
+            or None in self.indirect_writes
+            or root in self.indirect_writes
+            or len(declarations) != 1
             or not isinstance(next(iter(declarations)), ImportAssignment)
         ):
             return ""
@@ -422,7 +439,9 @@ def _rewrite_unit(
             return source
         raise ValueError(f"{location}: {exc}") from exc
     reserved = notebook_names if notebook_names is not None else _identifiers(source)
-    rewriter = Rewriter(location, _Bindings(wrapper, bindings), reserved)
+    rewriter = Rewriter(
+        location, _Bindings(wrapper, bindings, notebook=notebook), reserved
+    )
     module = wrapper.visit(rewriter)
     if not rewriter.needed:
         return source

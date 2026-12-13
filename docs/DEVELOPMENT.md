@@ -118,7 +118,9 @@ assignment cannot establish which plotter will receive the call. Names are
 resolved in source order, so an import affects only later calls. Wildcard
 imports and dynamic namespace changes invalidate previous assumptions.
 The tool also skips calls that depend on a plotter captured from another
-scope or reassigned between loop iterations.
+scope or reassigned between loop iterations. A later notebook cell can
+change a global alias before a function runs. To migrate calls inside a
+notebook function, import pyLocusZoom inside the function.
 
 An unparseable cell can change any name, so the tool forgets earlier bindings and resumes
 after a clear import and assignment. A standalone `%matplotlib inline` with

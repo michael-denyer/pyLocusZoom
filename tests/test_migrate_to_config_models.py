@@ -166,6 +166,63 @@ def test_deferred_or_repeated_call_must_have_stable_receiver(tmp_path, capsys, b
     assert "skipped unresolved plot" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "match obj:\n    case [pl]: pass",
+        "globals().update(pl=other)",
+        "[(pl := other) for _ in items]",
+        "from other import *",
+        "pl.LocusZoomPlotter = Other",
+    ],
+)
+@pytest.mark.parametrize("notebook", [False, True])
+def test_later_namespace_changes_invalidate_captured_import(
+    tmp_path, capsys, change, notebook
+):
+    definition = (
+        "import pylocuszoom as pl\n"
+        "def later():\n"
+        "    p = pl.LocusZoomPlotter()\n"
+        "    p.plot(data, chrom=1, figsize=(2,3))\n"
+    )
+    path = tmp_path / ("late.ipynb" if notebook else "late.py")
+    if notebook:
+        nbformat.write(
+            nbformat.v4.new_notebook(
+                cells=[
+                    nbformat.v4.new_code_cell(s)
+                    for s in (definition, change, "later()")
+                ]
+            ),
+            path,
+        )
+    else:
+        path.write_text(definition + change + "\nlater()\n")
+    before = path.read_bytes()
+    migrate([path])
+    assert path.read_bytes() == before
+    assert "skipped unresolved plot" in capsys.readouterr().err
+
+
+def test_notebook_function_local_import_survives_global_rebinding(tmp_path):
+    path = tmp_path / "local.ipynb"
+    cells = [
+        "def later():\n"
+        "    import pylocuszoom as pl\n"
+        "    p = pl.LocusZoomPlotter()\n"
+        "    p.plot(data, chrom=1, figsize=(2,3))",
+        "pl = other",
+        "later()",
+    ]
+    nbformat.write(
+        nbformat.v4.new_notebook(cells=[nbformat.v4.new_code_cell(s) for s in cells]),
+        path,
+    )
+    migrate([path])
+    assert "DisplayConfig(" in nbformat.read(path, as_version=4).cells[0].source
+
+
 def test_notebook_rebinding_clears_the_previous_plotter(tmp_path, capsys):
     path = tmp_path / "mixed.ipynb"
     cells = [
