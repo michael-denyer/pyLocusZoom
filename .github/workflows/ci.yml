@@ -203,9 +203,6 @@ jobs:
   tla:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      EVERYSTATE_VERSION: v0.4.12
-      EVERYSTATE_SHA256: 31bbdb3ccccd7da2bcdcd1c2c76cce58bbf68b64ffe33a5deaa34c038f0795e1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -220,6 +217,9 @@ jobs:
           persist-credentials: false
 
       - name: Install everystate
+        env:
+          EVERYSTATE_VERSION: v0.4.12
+          EVERYSTATE_SHA256: 31bbdb3ccccd7da2bcdcd1c2c76cce58bbf68b64ffe33a5deaa34c038f0795e1
         run: |
           archive="$RUNNER_TEMP/everystate-linux-x64.tar.gz"
           curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --no-progress-meter \
@@ -229,11 +229,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/everystate"
           tar -xzf "$archive" -C "$RUNNER_TEMP/everystate" everystate
           echo "$RUNNER_TEMP/everystate" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/everystate/everystate" --version
 
       - name: Check the TLA+ models
-        run: |
-          everystate --version
-          TLC_ENGINE=everystate FORMAL_VERIFY="$PWD/.formal-verify" scripts/check-models.sh tla
+        run: TLC_ENGINE=everystate FORMAL_VERIFY="$PWD/.formal-verify" scripts/check-models.sh tla
 
   lean:
     runs-on: ubuntu-24.04

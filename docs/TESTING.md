@@ -170,11 +170,13 @@ Hypothesis strategies shared across tests live in `tests/strategies.py`.
 
 ```bash
 git clone https://github.com/michael-denyer/agent-formal-verify /tmp/agent-formal-verify
-TLC_ENGINE=everystate FORMAL_VERIFY=/tmp/agent-formal-verify scripts/check-models.sh        # TLA+ matrices, then the Lean package
+FORMAL_VERIFY=/tmp/agent-formal-verify scripts/check-models.sh        # TLA+ matrices, then the Lean package
 TLC_ENGINE=everystate FORMAL_VERIFY=/tmp/agent-formal-verify scripts/check-models.sh tla    # or one half: tla, lean
 ```
 
-With `TLC_ENGINE=everystate`, as CI runs it, the TLA+ half needs [everystate](https://github.com/mattzcarey/everystate) 0.4.6 or later (CI installs v0.4.12) on `PATH` or named in `EVERYSTATE`. With `TLC_ENGINE=tlc`, the default, it runs Java TLC instead, which needs a JDK (`JAVA` names a `java` binary that is not on `PATH`) and the v1.7.4 `tla2tools.jar` saved as `~/.cache/tla/tla2tools-v1.7.4.jar` or named in `TLC_JAR`; the runner does not download it. Both engines give the same verdicts and state counts. everystate cannot tell which actions fired in `RecombPublishLegacySymlink`, where every step is named `Next`, so it prints a `NOTE` for that spec's action check where TLC prints `PASS`. The runner prints one `PASS` or `FAIL` line per run with its distinct state count, and every run in `RecombPublish.matrix` passes. To run one matrix, or only the labels that contain a string such as `strict` or `expected-failure`, call the runner itself:
+The `tla` and `lean` jobs pin agent-formal-verify at different commits, while these commands use one checkout for both halves; to reproduce one job exactly, check out the commit it pins.
+
+With `TLC_ENGINE=everystate`, as CI runs it, the TLA+ half needs [everystate](https://github.com/mattzcarey/everystate) 0.4.6 or later on `PATH` or named in `EVERYSTATE`; CI pins its version in `.github/workflows/ci.yml`. With `TLC_ENGINE=tlc`, the default, it runs Java TLC instead, which needs a JDK (`JAVA` names a `java` binary that is not on `PATH`) and the v1.7.4 `tla2tools.jar` saved as `~/.cache/tla/tla2tools-v1.7.4.jar` or named in `TLC_JAR`; the runner does not download it. Both engines give the same verdicts and state counts. everystate cannot tell which actions fired in `RecombPublishLegacySymlink`, where every step is named `Next`, so it prints a `NOTE` for that spec's action check where TLC prints `PASS`. The runner prints one `PASS` or `FAIL` line per run with its distinct state count, and every run in `RecombPublish.matrix` passes. To run one matrix, or only the labels that contain a string such as `strict` or `expected-failure`, call the runner itself:
 
 ```bash
 bash /tmp/agent-formal-verify/skills/formal-verify/scripts/tlc-matrix.sh specs/tla/RecombPublish.matrix strict
