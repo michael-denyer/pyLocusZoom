@@ -2,10 +2,12 @@
 # Check the formal models: every specs/tla/*.matrix through TLC and the
 # specs/lean package through the Lean checker. The runners are the helper
 # scripts of https://github.com/michael-denyer/agent-formal-verify, so
-# FORMAL_VERIFY must name a checkout of it; CI pins the commit in ci.yml.
+# FORMAL_VERIFY must name a checkout of it; CI pins the commits in ci.yml.
 #
 # Usage: FORMAL_VERIFY=<checkout> scripts/check-models.sh [tla|lean]
-#   JAVA=<path>  the java binary TLC runs on (default: java on PATH)
+#   TLC_ENGINE=everystate|tlc  the TLA+ engine (default: tlc; CI uses everystate)
+#   EVERYSTATE=<path>          the everystate binary (default: everystate on PATH)
+#   JAVA=<path>, TLC_JAR=<jar> java and tla2tools.jar for TLC_ENGINE=tlc only
 set -euo pipefail
 usage="usage: FORMAL_VERIFY=<agent-formal-verify checkout> $0 [tla|lean]"
 helpers=${FORMAL_VERIFY:?$usage}/skills/formal-verify/scripts

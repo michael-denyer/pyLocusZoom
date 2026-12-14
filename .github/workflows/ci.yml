@@ -198,10 +198,14 @@ jobs:
           path: dist/
 
   # The matrix runner and the Lean checker live in the agent-formal-verify
-  # repository, not in this one; scripts/check-models.sh drives them.
+  # repository, not in this one; scripts/check-models.sh drives them. Each job
+  # pins its own commit: the tla job needs 0.4.x for TLC_ENGINE=everystate.
   tla:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      EVERYSTATE_VERSION: v0.4.12
+      EVERYSTATE_SHA256: 31bbdb3ccccd7da2bcdcd1c2c76cce58bbf68b64ffe33a5deaa34c038f0795e1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -211,18 +215,25 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: michael-denyer/agent-formal-verify
-          ref: 3893a0cf40192b8e08bb15625b796ca33e86e08d  # 0.1.11
+          ref: 1b1c9cd157c5466ba78f10d78a6008e9b4c54ca9  # v0.4.33
           path: .formal-verify
           persist-credentials: false
 
-      - name: Set up Java
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21.0.12+8.0.LTS"
+      - name: Install everystate
+        run: |
+          archive="$RUNNER_TEMP/everystate-linux-x64.tar.gz"
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --no-progress-meter \
+            --show-error --location --retry 3 --output "$archive" \
+            "https://github.com/mattzcarey/everystate/releases/download/$EVERYSTATE_VERSION/everystate-linux-x64.tar.gz"
+          printf '%s  %s\n' "$EVERYSTATE_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/everystate"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/everystate" everystate
+          echo "$RUNNER_TEMP/everystate" >> "$GITHUB_PATH"
 
       - name: Check the TLA+ models
-        run: FORMAL_VERIFY="$PWD/.formal-verify" scripts/check-models.sh tla
+        run: |
+          everystate --version
+          TLC_ENGINE=everystate FORMAL_VERIFY="$PWD/.formal-verify" scripts/check-models.sh tla
 
   lean:
     runs-on: ubuntu-24.04
