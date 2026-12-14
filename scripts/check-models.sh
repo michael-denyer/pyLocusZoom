@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Check the formal models: every specs/tla/*.matrix through TLC and the
-# specs/lean package through the Lean checker. The runners are the helper
+# Check the formal models: every specs/tla/*.matrix through TLC or everystate
+# and the specs/lean package through the Lean checker. The runners are the helper
 # scripts of https://github.com/michael-denyer/agent-formal-verify, so
 # FORMAL_VERIFY must name a checkout of it; CI pins the commits in ci.yml.
 #
