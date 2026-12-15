@@ -57,6 +57,9 @@ Python 3.11 and 3.12 are both supported and tested in CI.
   fail the build. Absolute links to this repository's own files on `main` are
   resolved against the checkout by `tests/test_docs_contract.py`, not over
   the network.
+- **Hooks:** the `pre-commit` CI job runs every hook in
+  `.pre-commit-config.yaml` over all files, including actionlint on the
+  workflows.
 
 CI enforces all of the above on every pull request via
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). A PR with lint, format,

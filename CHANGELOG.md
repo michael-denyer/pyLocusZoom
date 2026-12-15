@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A `pre-commit` CI job runs every hook over all files with `prek`. It skips `pytest-cov`, `lychee` and `gitleaks`, which other jobs already run. The generic file checks (YAML, JSON, TOML, Python syntax, end of file, trailing whitespace, large files, merge markers) and ruff on files outside `src` and `tests` now run in CI.
+- An actionlint hook lints the workflows, locally and in the `pre-commit` job.
+
 ### Changed
 
 - The `tla` CI job checks the TLA+ models with everystate v0.4.12 instead of Java TLC, using agent-formal-verify v0.4.33. It installs no JDK. Verdicts and distinct-state counts match TLC. The newer runner also checks that every action fired in some run. That check passes for three of the four specs. For `RecombPublishLegacySymlink`, whose steps are all named `Next`, everystate cannot decide it and prints a `NOTE`.

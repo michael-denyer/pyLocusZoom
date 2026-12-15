@@ -37,6 +37,34 @@ jobs:
       - name: Run ruff format check
         run: uvx ruff@0.15.2 format --check src tests
 
+  # Runs every hook over all files, so a hook added to .pre-commit-config.yaml
+  # runs here too. SKIP lists hooks other jobs already run: pytest-cov (test),
+  # lychee (docs-lint) and gitleaks, which scans only staged changes; the
+  # Secret scan workflow scans commits.
+  pre-commit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Set up Python
+        run: uv python install 3.11
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: "24.22.1"
+
+      - name: Run pre-commit hooks
+        env:
+          SKIP: pytest-cov,lychee,gitleaks
+        run: uvx --from prek==0.6.1 prek run --all-files --show-diff-on-failure
+
   docs-lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
