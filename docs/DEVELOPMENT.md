@@ -206,6 +206,7 @@ For a concrete example, see `prepare_genomewide_frames` in
 | `no-planning-files` | Blocks accidental commits of `.planning/` |
 | `no-gitignored-files` | Blocks staging of gitignored files |
 | `pytest-cov` | Runs `uv run python -m pytest` on every Python change |
+| `actionlint` v1.7.12 | Lints `.github/workflows/` (runs shellcheck on `run:` steps when it is on `PATH`) |
 
 ## Branch Conventions
 
@@ -242,8 +243,10 @@ For a concrete example, see `prepare_genomewide_frames` in
    uv run python examples/generate_example_plots.py
    ```
 
-7. Push and open a PR against `main`. The CI workflow has five jobs — all must pass:
+7. Push and open a PR against `main`. Every CI job must pass. The jobs include:
    - `lint` — `ruff check` and `ruff format --check` (Python 3.11, pinned ruff 0.15.2).
+   - `pre-commit` — `prek run --all-files`, every hook except `pytest-cov`, `lychee` and
+     `gitleaks`, which `test`, `docs-lint` and the Secret scan workflow run.
    - `docs-lint` — markdownlint, mermaid (maid + mmdc), yamllint, lychee link check.
    - `test` — pytest matrix across Python 3.11 and 3.12; runs
      `uv run pytest`, which takes every flag from `addopts`.
