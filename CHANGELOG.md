@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The `tla` CI job checks the TLA+ models with everystate v0.4.12 instead of Java TLC, using agent-formal-verify v0.4.33. It installs no JDK. Verdicts and distinct-state counts match TLC. The newer runner also checks that every action fired in some run. That check passes for three of the four specs. For `RecombPublishLegacySymlink`, whose steps are all named `Next`, everystate cannot decide it and prints a `NOTE`.
+- The link check skips the bare `https://my.locuszoom.org/` link in the README, which timed out from CI runners in 2 of 60 runs. Other paths on that host are still checked.
 
 ## [5.6.0] - 2026-12-13
 

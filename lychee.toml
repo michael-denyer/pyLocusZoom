@@ -20,6 +20,11 @@ exclude = [
   # about the commit being checked. tests/test_docs_contract.py checks that
   # each names a file, and a heading, that exists in the checkout.
   '^https?://github\.com/michael-denyer/pyLocusZoom/blob/main/',
+  # The LocusZoom home page in README.md. It answers in under a second but
+  # drops CI runner connections for 30 s or more, and lychee has no
+  # per-host timeout setting. Anchored to the bare root so any other
+  # my.locuszoom.org link is still checked.
+  '^https?://my\.locuszoom\.org/?$',
 ]
 
 exclude_path = [
