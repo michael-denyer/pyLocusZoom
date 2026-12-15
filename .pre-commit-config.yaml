@@ -5,6 +5,8 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-merge-conflict
+        # Without this the hook checks only during a merge, so CI never checks.
+        args: [--assume-in-merge]
       - id: check-added-large-files
         args: [--maxkb=1000]
       - id: check-ast

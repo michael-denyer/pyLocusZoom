@@ -38,9 +38,11 @@ jobs:
         run: uvx ruff@0.15.2 format --check src tests
 
   # Runs every hook over all files, so a hook added to .pre-commit-config.yaml
-  # runs here too. SKIP lists hooks other jobs already run: pytest-cov (test),
-  # lychee (docs-lint) and gitleaks, which scans only staged changes; the
-  # Secret scan workflow scans commits.
+  # runs here too. SKIP leaves out pytest-cov, which the test job runs, lychee,
+  # which docs-lint runs, and gitleaks, which scans only staged changes; the
+  # Secret scan workflow scans commits. check-added-large-files,
+  # no-planning-files and no-gitignored-files also read only staged changes,
+  # so they pass here without checking anything.
   pre-commit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
