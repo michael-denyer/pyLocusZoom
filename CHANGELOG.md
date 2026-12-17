@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.6.1] - 2026-12-17
+
 ### Added
 
 - A `pre-commit` CI job runs every hook over all files with `prek`. It skips `pytest-cov`, `lychee` and `gitleaks`, which other jobs already run. The generic file checks (YAML, JSON, TOML, Python syntax, end of file, trailing whitespace, merge markers) and ruff on files outside `src` and `tests` now run in CI. `check-merge-conflict` takes `--assume-in-merge`, so it checks outside a merge too.
