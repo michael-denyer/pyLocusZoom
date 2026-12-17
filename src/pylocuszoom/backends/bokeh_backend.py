@@ -5,7 +5,17 @@ Interactive backend with hover tooltips, well-suited for dashboards.
 
 import html
 import math
-from typing import Any, List, Literal, NamedTuple, Optional, Tuple, Union
+from typing import (
+    Any,
+    List,
+    Literal,
+    NamedTuple,
+    Optional,
+    Sequence,
+    Tuple,
+    Union,
+    cast,
+)
 
 import numpy as np
 import pandas as pd
@@ -26,6 +36,7 @@ from bokeh.models import (
     LinearColorMapper,
     Range1d,
     Span,
+    Title,
     Whisker,
 )
 from bokeh.plotting import figure
@@ -140,7 +151,7 @@ class BokehBackend:
             p = figure(
                 width=width_px,
                 height=h,
-                x_range=x_range if sharex else DataRange1d(),
+                x_range=x_range if x_range is not None else DataRange1d(),
                 tools="pan,wheel_zoom,box_zoom,reset,save",
                 toolbar_location="above" if i == 0 else None,
             )
@@ -221,6 +232,9 @@ class BokehBackend:
         source = ColumnDataSource(data)
 
         marker_type = _MARKER_MAP.get(marker, "circle")
+        alpha_kwargs: dict[str, Any] = (
+            {} if alpha is None else {"fill_alpha": alpha, "line_alpha": alpha}
+        )
 
         # Create scatter using scatter() method (Bokeh 3.4+ preferred API)
         renderer = ax.scatter(
@@ -232,7 +246,7 @@ class BokehBackend:
             fill_color="color",
             line_color=edgecolor,
             line_width=linewidth,
-            **({} if alpha is None else {"fill_alpha": alpha, "line_alpha": alpha}),
+            **alpha_kwargs,
         )
 
         # Add hover tool if we have hover data
@@ -331,8 +345,9 @@ class BokehBackend:
             text=text,
             text_font_size=f"{fontsize}pt",
             text_color=color,
-            text_align=ha,
-            text_baseline=_BASELINE_MAP.get(va, va),
+            # PlotBackend takes matplotlib's alignment strings; Bokeh validates them.
+            text_align=ha,  # ty: ignore[invalid-argument-type]
+            text_baseline=_BASELINE_MAP.get(va, va),  # ty: ignore[invalid-argument-type]
         )
         ax.add_layout(label)
 
@@ -385,13 +400,11 @@ class BokehBackend:
 
     def set_xlim(self, ax: figure, left: float, right: float) -> None:
         """Set x-axis limits."""
-        ax.x_range.start = left
-        ax.x_range.end = right
+        ax.x_range.update(start=left, end=right)
 
     def set_ylim(self, ax: figure, bottom: float, top: float) -> None:
         """Set y-axis limits."""
-        ax.y_range.start = bottom
-        ax.y_range.end = top
+        ax.y_range.update(start=bottom, end=top)
 
     def set_xlabel(self, ax: figure, label: str, fontsize: int = 12) -> None:
         """Set x-axis label."""
@@ -408,7 +421,7 @@ class BokehBackend:
     def set_yticks(
         self,
         ax: figure,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
     ) -> None:
@@ -422,7 +435,7 @@ class BokehBackend:
     def set_xticks(
         self,
         ax: figure,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
         rotation: int = 0,
@@ -450,9 +463,9 @@ class BokehBackend:
         fontweight: Literal["bold", "normal"] = "bold",
     ) -> None:
         """Set figure title."""
-        ax.title.text = title
-        ax.title.text_font_size = f"{fontsize}pt"
-        ax.title.text_font_style = fontweight
+        cast(Title, ax.title).update(
+            text=title, text_font_size=f"{fontsize}pt", text_font_style=fontweight
+        )
 
     def set_suptitle(
         self,
@@ -544,8 +557,9 @@ class BokehBackend:
         """Add label text at fractional position in panel."""
         # Use screen coordinates so the label works regardless of whether
         # the data range has been resolved (DataRange1d starts as None)
-        x_px = int(x_frac * ax.width)
-        y_px = int(y_frac * ax.height)
+        # create_figure and create_figure_grid always set both sizes.
+        x_px = int(x_frac * cast(int, ax.width))
+        y_px = int(y_frac * cast(int, ax.height))
 
         label_obj = Label(
             x=x_px,
@@ -584,7 +598,7 @@ class BokehBackend:
             background_fill_alpha=0.9,
             border_line_color="black",
             spacing=0,
-            padding=4,
+            padding=4,  # ty: ignore[invalid-argument-type]  # bokeh stubs type Padding as a Property
             label_height=12,
             glyph_height=12,
         )
@@ -729,8 +743,8 @@ class BokehBackend:
         self,
         ax: figure,
         data: Any,
-        x_coords: List[float],
-        y_coords: List[float],
+        x_coords: Sequence[float],
+        y_coords: Sequence[float],
         cmap_colors: List[str],
         vmin: float = 0.0,
         vmax: float = 1.0,

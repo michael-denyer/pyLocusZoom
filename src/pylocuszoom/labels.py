@@ -5,10 +5,11 @@ Provides automatic labeling of top significant SNPs with:
 - Automatic overlap avoidance (if adjustText installed)
 """
 
-from typing import List, Optional
+from typing import List, Optional, cast
 
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from matplotlib.text import Annotation
 
 from pylocuszoom._label_data import select_label_candidates
@@ -162,11 +163,13 @@ def adjust_snp_labels(ax: Axes, texts: List[Annotation]) -> None:
     # adjustText reads every position through the first text's transform, but
     # each label's offset-points transform is anchored at its own SNP, so move
     # them all onto the data transform before handing them over.
-    ax.figure.draw_without_rendering()
+    # pylocuszoom draws on top-level Figures, never SubFigures.
+    cast(Figure, ax.figure).draw_without_rendering()
     for text in texts:
         display_xy = text.get_transform().transform(text.get_position())
         text.anncoords = "data"
-        text.set_position(ax.transData.inverted().transform(display_xy))
+        # Matplotlib takes any length-2 array here.
+        text.set_position(ax.transData.inverted().transform(display_xy))  # ty: ignore[invalid-argument-type]
 
     snp_x = [text.xy[0] for text in texts]
     snp_y = [text.xy[1] for text in texts]

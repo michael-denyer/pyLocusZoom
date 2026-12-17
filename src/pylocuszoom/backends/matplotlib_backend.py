@@ -3,7 +3,7 @@
 Default backend providing static publication-quality plots.
 """
 
-from typing import Any, List, Literal, Optional, Tuple, Union
+from typing import Any, List, Literal, Optional, Sequence, Tuple, Union, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -12,6 +12,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.transforms import Bbox
 
 from ..colors import FOOTER_COLOR, LD_NA_COLOR
 from ..exceptions import ValidationError
@@ -300,7 +301,7 @@ class MatplotlibBackend:
     def set_yticks(
         self,
         ax: Axes,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
     ) -> None:
@@ -311,7 +312,7 @@ class MatplotlibBackend:
     def set_xticks(
         self,
         ax: Axes,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
         rotation: int = 0,
@@ -419,7 +420,8 @@ class MatplotlibBackend:
                         [0],
                         [0],
                         color=entry.color,
-                        linestyle=entry.linestyle,
+                        # LegendEntry carries axhline's linestyle strings.
+                        linestyle=entry.linestyle,  # ty: ignore[invalid-argument-type]
                         linewidth=entry.linewidth,
                         label=entry.label,
                     )
@@ -564,7 +566,8 @@ class MatplotlibBackend:
             if spec is None:
                 continue
             n_rows = spec.get_gridspec().nrows
-            tight, frame = ax.get_tightbbox(), ax.bbox
+            # get_tightbbox is None only for a hidden Axes, and none is hidden.
+            tight, frame = cast(Bbox, ax.get_tightbbox()), ax.bbox
             last, first = spec.rowspan.stop - 1, spec.rowspan.start
             below[last] = max(below.get(last, 0.0), frame.y0 - tight.y0)
             above[first] = max(above.get(first, 0.0), tight.y1 - frame.y1)
@@ -602,8 +605,8 @@ class MatplotlibBackend:
         self,
         ax: Axes,
         data: Any,
-        x_coords: List[float],
-        y_coords: List[float],
+        x_coords: Sequence[float],
+        y_coords: Sequence[float],
         cmap_colors: List[str],
         vmin: float = 0.0,
         vmax: float = 1.0,

@@ -96,6 +96,15 @@ repos:
         always_run: true
         pass_filenames: false
 
+      # Checks src/ only ([tool.ty.src] in pyproject.toml). Runs in the project
+      # environment so ty resolves pandas, matplotlib, bokeh, plotly and pyspark.
+      - id: ty
+        name: ty type check
+        entry: uv run --locked --extra dev --extra all --with ty==1.4.0 ty check --error-on-warning
+        language: system
+        types: [python]
+        pass_filenames: false
+
       - id: pytest-cov
         name: pytest with coverage
         entry: uv run python -m pytest

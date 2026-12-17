@@ -284,7 +284,8 @@ class LiftoverConfig(_Config):
     def resolve(self) -> Optional[CoordinateLifter]:
         """Return the lifter to use, loading ``chain_path`` if needed, or None."""
         if self.chain_path is not None:
-            return load_chain(self.chain_path)
+            # load_chain caches by path, and a PathLike need not be hashable.
+            return load_chain(os.fspath(self.chain_path))
         return self.lifter
 
 

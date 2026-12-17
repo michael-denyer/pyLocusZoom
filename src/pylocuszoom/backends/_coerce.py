@@ -86,7 +86,7 @@ def marker_diameter(
 
 def marker_colors(
     colors: Union[str, Sequence[str], pd.Series],
-) -> Union[str, List[str]]:
+) -> Union[str, Sequence[str]]:
     """Pass a single colour or a per-point sequence through as plain values.
 
     A scalar stays scalar for the same serialization reason as

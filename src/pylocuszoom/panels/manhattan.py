@@ -8,7 +8,17 @@ three copies.
 """
 
 from dataclasses import dataclass, replace
-from typing import Any, List, Optional, Sequence, Tuple, TypeVar
+from typing import (
+    Any,
+    ClassVar,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    Sequence,
+    Tuple,
+    TypeVar,
+)
 
 import numpy as np
 import pandas as pd
@@ -28,7 +38,17 @@ from ._shared import (
     add_significance_line,
 )
 
+
+class _YMaxPanel(Protocol):
+    """A dataclass panel spec that ``share_y_max`` can ``replace`` into."""
+
+    __dataclass_fields__: ClassVar[Dict[str, Any]]
+
+    def highest(self) -> float: ...
+
+
 T = TypeVar("T")
+P = TypeVar("P", bound=_YMaxPanel)
 
 MANHATTAN_POINT_ZORDER = 2
 # A dense panel fills the band around a threshold with points, so the lines
@@ -46,7 +66,7 @@ def padded_ymax(y_max: float, headroom: float) -> float:
     return max(y_max * (1 + headroom), 1.0) if pd.notna(y_max) else 1.0
 
 
-def share_y_max(panels: Sequence[T], headroom: float) -> List[T]:
+def share_y_max(panels: Sequence[P], headroom: float) -> List[P]:
     """Give panels one upper y-limit: the padded highest of what each draws.
 
     Side-by-side panels over the same p-values then put a point at the same
@@ -155,7 +175,6 @@ class ManhattanPanelSpec:
                 alpha=style.point_alpha,
             )
 
-        line_kwargs = dict(linestyle=style.line_style, linewidth=style.line_width)
         lines = self.threshold_lines()
         for threshold, color in lines:
             add_significance_line(
@@ -164,13 +183,16 @@ class ManhattanPanelSpec:
                 threshold,
                 color=color,
                 zorder=THRESHOLD_LINE_ZORDER,
-                **line_kwargs,
+                linestyle=style.line_style,
+                linewidth=style.line_width,
             )
         if style.show_threshold_legend and lines:
             # The headroom is at the bottom of an inverted panel.
             backend.add_legend(
                 ax,
-                threshold_legend_entries(lines, **line_kwargs),
+                threshold_legend_entries(
+                    lines, linestyle=style.line_style, linewidth=style.line_width
+                ),
                 location="lower right" if self.invert_y else "upper right",
                 horizontal=True,
             )

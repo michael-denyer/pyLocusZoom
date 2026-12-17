@@ -47,7 +47,7 @@ def filter_eqtl_by_gene(
 
 def filter_eqtl_by_region(
     df: pd.DataFrame,
-    chrom: int,
+    chrom: int | str,
     start: int,
     end: int,
     pos_col: str = Canonical.POS,
@@ -57,7 +57,7 @@ def filter_eqtl_by_region(
 
     Args:
         df: eQTL DataFrame.
-        chrom: Chromosome number.
+        chrom: Chromosome number or name.
         start: Start position.
         end: End position.
         pos_col: Column name for position.
@@ -84,7 +84,7 @@ def prepare_eqtl_for_plotting(
     pos_col: str = Canonical.POS,
     p_col: str = Canonical.P,
     gene: Optional[str] = None,
-    chrom: Optional[int] = None,
+    chrom: Optional[int | str] = None,
     start: Optional[int] = None,
     end: Optional[int] = None,
     chrom_col: Optional[str] = Canonical.CHROM,

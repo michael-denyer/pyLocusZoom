@@ -14,7 +14,7 @@ import tarfile
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Optional
+from typing import IO, Optional, Union, cast
 
 import numpy as np
 import pandas as pd
@@ -261,8 +261,9 @@ def _stage_archive(tar_path: Path, source: RecombSource, staging: Path) -> None:
                     raise DataDownloadError(f"Duplicate chromosome map {filename!r}")
                 seen.add(filename)
                 with (
+                    # extractfile returns None only for members that are not files.
                     io.TextIOWrapper(
-                        archive.extractfile(member), encoding="utf-8"
+                        cast(IO[bytes], archive.extractfile(member)), encoding="utf-8"
                     ) as body,
                     (staging / filename).open("w", encoding="utf-8") as output,
                 ):
@@ -374,9 +375,9 @@ def download_canine_recombination_maps(
 
 
 def load_recombination_map(
-    chrom: int,
+    chrom: Union[int, str],
     species: str | Species | None = "canine",
-    data_dir: Optional[str] = None,
+    data_dir: Optional[Union[str, Path]] = None,
 ) -> pd.DataFrame:
     """Load recombination map for a specific chromosome.
 
@@ -479,7 +480,7 @@ def _own_maps_message(key: str | None) -> str:
 
 
 def get_recombination_rate_for_region(
-    chrom: int,
+    chrom: Union[int, str],
     start: int,
     end: int,
     species: str | Species | None = "canine",
@@ -494,7 +495,7 @@ def get_recombination_rate_for_region(
     draw without the overlay catches that one base class; the plotter does.
 
     Args:
-        chrom: Chromosome number.
+        chrom: Chromosome number or name.
         start: Start position (bp).
         end: End position (bp).
         species: Species name, alias or record, or None for a caller
@@ -536,7 +537,13 @@ def get_recombination_rate_for_region(
         raise RecombinationMapNotFound(
             _own_maps_message(record.key if record else None)
         )
-    source = RECOMB_SOURCES[record.key] if data_dir is None and lifter is None else None
+    # With no data_dir, ensure_recomb_maps returned a directory only for a
+    # species with built-in maps.
+    source = (
+        RECOMB_SOURCES[record.key]
+        if data_dir is None and lifter is None and record is not None
+        else None
+    )
     target = resolve_build(genome_build)
     lift_build = target
     if (

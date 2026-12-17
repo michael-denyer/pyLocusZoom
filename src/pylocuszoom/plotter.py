@@ -10,7 +10,7 @@ Supports multiple backends:
 """
 
 import warnings
-from typing import Any, Callable, List, Optional, TypeVar, Union
+from typing import Any, Callable, List, Optional, TypeVar, Union, cast
 
 import pandas as pd
 
@@ -160,7 +160,7 @@ class LocusZoomPlotter:
 
     def _get_recomb_for_region(
         self,
-        chrom: int,
+        chrom: Union[int, str],
         start: int,
         end: int,
         lifter: Optional[CoordinateLifter] = None,
@@ -344,8 +344,8 @@ class LocusZoomPlotter:
             ...     panels=PanelInputs(genes_df=genes_df),
             ... )
         """
-        gwas_dfs = [to_pandas(df) for df in gwas_dfs]
-        if not gwas_dfs:
+        frames = [to_pandas(df) for df in gwas_dfs]
+        if not frames:
             raise ValidationError("At least one GWAS DataFrame required")
         config = StackedPlotConfig(
             region=RegionConfig(chrom=chrom, start=start, end=end),
@@ -353,14 +353,14 @@ class LocusZoomPlotter:
             display=display,
             ld=ld,
             panels=panels,
-            n_panels=len(gwas_dfs),
+            n_panels=len(frames),
             lead_positions=lead_positions,
             panel_labels=panel_labels,
             ld_reference_files=ld_reference_files,
         )
         return self._render_regional(
             config,
-            gwas_dfs,
+            frames,
             liftover=liftover,
             threshold=significance_threshold,
             label_top_n=3,
@@ -398,8 +398,9 @@ class LocusZoomPlotter:
         prepared = []
         for source, lifted in zip(sources, window.panels, strict=True):
             if lifted.drop is not None:
+                # A lead drop is reported only for a panel that has a lead.
                 dropped = lifted.drop.describe(
-                    region.chrom, source.ld.lead_pos, self.genome_build
+                    region.chrom, cast(int, source.ld.lead_pos), self.genome_build
                 )
                 if source.ld.ld_reference_file is not None:
                     raise ValidationError(

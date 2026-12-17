@@ -15,6 +15,8 @@ Frames match the shape ``ensembl.py`` returns, including the ``assembly``
 column, so either source drops into the same plot.
 """
 
+from typing import cast
+
 from ._gene_source import (
     EXON_COLUMNS,
     GENE_COLUMNS,
@@ -202,7 +204,8 @@ def ucsc_source(build: str | GenomeBuild) -> GeneSource:
     record = _ucsc_build(build)
     return GeneSource(
         name="ucsc",
-        cache_species=record.ucsc_genome,
+        # _ucsc_build rejects a build with no UCSC genome.
+        cache_species=cast(str, record.ucsc_genome),
         # Earlier requests omitted features ending on the first requested base.
         build_token="inclusive-region",
         fetch=lambda chrom, start, end: fetch_track_frames(record, chrom, start, end),

@@ -103,7 +103,7 @@ class StatsPlotter:
             significance_threshold, self.genomewide_threshold
         )
         check(phewas_df, phewas_plot_spec(phenotype_col, p_col))
-        category_col = resolve_column(
+        category = resolve_column(
             phewas_df,
             category_col,
             parameter="category_col",
@@ -131,7 +131,7 @@ class StatsPlotter:
             variant_id=variant_id,
             phenotype_col=phenotype_col,
             p_col=p_col,
-            category_col=category_col,
+            category_col=category,
             effect_col=effect_col,
             effect_null=effect_null,
             significance_threshold=significance_threshold,

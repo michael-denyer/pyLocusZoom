@@ -10,7 +10,7 @@ functions.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Hashable, NamedTuple, Union
 
 import pandas as pd
 
@@ -40,7 +40,7 @@ EXON_COLUMNS = (
 )
 
 # An identifier such as "001" or "NA" is literal text in the source.
-ANNOTATION_DTYPES = {
+ANNOTATION_DTYPES: dict[Hashable, Union[str, type[str]]] = {
     column: "int64" if column in ("start", "end") else str
     for column in set(GENE_COLUMNS + EXON_COLUMNS)
 }

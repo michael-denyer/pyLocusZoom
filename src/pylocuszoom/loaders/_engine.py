@@ -123,16 +123,17 @@ def _rewindable(source):
         yield stream
 
 
-def _check_header(filepath: Union[str, Path], options: dict[str, Any]) -> None:
+def _check_header(filepath: Any, options: dict[str, Any]) -> None:
     """Read the header as data so pandas cannot disguise repeated names as X.1."""
     if options.get("header", "infer") is None:
         return
     # Use the same delimiter, quoting, compression and comment handling as the
     # data pass. Restore open streams to their original position, not byte zero.
     offset = filepath.tell() if hasattr(filepath, "tell") else None
+    header_options: dict[str, Any] = {**options, "header": None}
     try:
         row = pd.read_csv(
-            filepath, **{**options, "header": None}, nrows=1, dtype=str, na_filter=False
+            filepath, **header_options, nrows=1, dtype=str, na_filter=False
         ).iloc[0]
     finally:
         if offset is not None:

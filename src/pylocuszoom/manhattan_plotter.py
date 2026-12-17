@@ -283,16 +283,16 @@ class ManhattanPlotter:
             ...     panel_labels=["Discovery", "Replication", "Meta-analysis"],
             ... )
         """
-        gwas_dfs = [to_pandas(df) for df in gwas_dfs]
+        frames = [to_pandas(df) for df in gwas_dfs]
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
-        n_gwas = len(gwas_dfs)
+        n_gwas = len(frames)
         if n_gwas == 0:
             raise ValidationError("At least one GWAS DataFrame required")
 
         prepared = prepare_genomewide_frames(
-            gwas_dfs, config, species=self.species, style=style
+            frames, config, species=self.species, style=style
         )
         specs = stacked_manhattan_specs(
             prepared,
@@ -459,16 +459,16 @@ class ManhattanPlotter:
             ...     panel_labels=["Discovery", "Replication"],
             ... )
         """
-        gwas_dfs = [to_pandas(df) for df in gwas_dfs]
+        frames = [to_pandas(df) for df in gwas_dfs]
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
-        n_gwas = len(gwas_dfs)
+        n_gwas = len(frames)
         if n_gwas == 0:
             raise ValidationError("At least one GWAS DataFrame required")
 
         manhattans = prepare_genomewide_frames(
-            gwas_dfs, config, species=self.species, style=style
+            frames, config, species=self.species, style=style
         )
         specs = stacked_manhattan_specs(
             manhattans,

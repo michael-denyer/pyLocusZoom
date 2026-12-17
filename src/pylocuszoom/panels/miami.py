@@ -2,13 +2,13 @@
 
 import warnings
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Optional, Tuple, Union, cast
 
 from .._figure import FigurePlan, RegionHighlight
 from ..backends.base import PlotBackend
 from ..backends.hover import HoverConfig
 from ..config import GenomeWideStyle
-from ..manhattan import PreparedManhattan
+from ..manhattan import GenomeLayout, PreparedManhattan
 from ..utils import normalize_chrom
 from .manhattan import ManhattanPanelSpec, share_y_max
 
@@ -105,7 +105,7 @@ def miami_plan(req: MiamiRequest) -> FigurePlan:
     bottom = MiamiPanel(
         spec=bottom_spec, rs_col=req.rs_col, annotations=req.bottom_annotations
     )
-    layout = req.top.layout
+    layout = cast(GenomeLayout, req.top.layout)
     highlights = []
     # A plain loop: the stacklevel below counts ``miami_plan`` and
     # ``plot_miami``, and a comprehension adds a frame on Python 3.10 and 3.11.
