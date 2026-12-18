@@ -10,6 +10,7 @@ from typing import (
     Literal,
     Optional,
     Protocol,
+    Sequence,
     Tuple,
     Union,
     runtime_checkable,
@@ -441,7 +442,7 @@ class PlotBackend(Protocol):
     def set_yticks(
         self,
         ax: Any,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
     ) -> None:
@@ -458,7 +459,7 @@ class PlotBackend(Protocol):
     def set_xticks(
         self,
         ax: Any,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
         rotation: int = 0,
@@ -610,8 +611,8 @@ class PlotBackend(Protocol):
         self,
         ax: Any,
         data: Any,
-        x_coords: List[float],
-        y_coords: List[float],
+        x_coords: Sequence[float],
+        y_coords: Sequence[float],
         cmap_colors: List[str],
         vmin: float = 0.0,
         vmax: float = 1.0,

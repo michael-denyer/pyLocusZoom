@@ -21,7 +21,7 @@ _CS_ID_STOP = 2**63
 
 def filter_finemapping_by_region(
     df: pd.DataFrame,
-    chrom: int,
+    chrom: int | str,
     start: int,
     end: int,
     pos_col: str = Canonical.POS,
@@ -31,7 +31,7 @@ def filter_finemapping_by_region(
 
     Args:
         df: Fine-mapping DataFrame.
-        chrom: Chromosome number.
+        chrom: Chromosome number or name.
         start: Start position.
         end: End position.
         pos_col: Column name for position.
@@ -151,7 +151,7 @@ def prepare_finemapping_for_plotting(
     df: pd.DataFrame,
     pos_col: str = Canonical.POS,
     pip_col: str = "pip",
-    chrom: Optional[int] = None,
+    chrom: Optional[int | str] = None,
     start: Optional[int] = None,
     end: Optional[int] = None,
     chrom_col: Optional[str] = Canonical.CHROM,

@@ -205,6 +205,7 @@ For a concrete example, see `prepare_genomewide_frames` in
 | `yamllint` 1.37.0 | YAML linting (`.yamllint.yaml`) |
 | `no-planning-files` | Blocks accidental commits of `.planning/` |
 | `no-gitignored-files` | Blocks staging of gitignored files |
+| `ty` 1.4.0 (`--error-on-warning`) | Type-checks `src/` in the project environment, all extras installed |
 | `pytest-cov` | Runs `uv run python -m pytest` on every Python change |
 | `actionlint` v1.7.12 | Lints `.github/workflows/` (runs shellcheck on `run:` steps when it is on `PATH`) |
 

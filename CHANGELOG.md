@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A `ty` 1.4.0 hook type-checks `src/` with warnings as errors, so the `pre-commit` CI job holds it at zero diagnostics. `[tool.ty]` in `pyproject.toml` pins Python 3.11 and limits the check to `src/`; `tests/` stays out because many tests pass wrong types on purpose.
+
+### Changed
+
+- Annotations now say what the code accepts: `PlotBackend.set_xticks`, `set_yticks` and `add_heatmap` take any sequence of positions, the eQTL, fine-mapping and recombination region functions take a chromosome name as well as a number, `load_recombination_map` takes a `Path` directory, and `get_phewas_category_palette` keys the palette by whatever category values it is given. No runtime behaviour changes.
+
+### Fixed
+
+- `LiftoverConfig(chain_path=...)` accepts any path-like object. An unhashable one raised `TypeError` from the chain cache.
+
 ## [5.6.1] - 2026-12-17
 
 ### Added

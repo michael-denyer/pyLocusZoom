@@ -23,6 +23,7 @@ as a warning, so an unknown name is audible without being fatal.
 """
 
 from dataclasses import dataclass
+from typing import overload
 
 from .exceptions import ValidationError
 
@@ -126,6 +127,12 @@ _BY_NAME: dict[str, Species] = {
 }
 
 
+@overload
+def resolve_species(species: str | Species) -> Species: ...
+@overload
+def resolve_species(species: None) -> None: ...
+@overload
+def resolve_species(species: str | Species | None) -> Species | None: ...
 def resolve_species(species: str | Species | None) -> Species | None:
     """Resolve a species name to its record, folding case and aliases.
 

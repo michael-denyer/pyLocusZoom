@@ -15,7 +15,7 @@ import hashlib
 import os
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
@@ -70,7 +70,8 @@ def _with_retries(
             return attempt()
         except requests.RequestException as e:
             if attempt_number >= max_retries or not _retryable(e):
-                e.attempts = attempt_number
+                # Callers read the count back to word their error.
+                e.attempts = attempt_number  # ty: ignore[missing-attribute]
                 raise
             logger.warning(f"{what} failed (attempt {attempt_number}): {e}")
             time.sleep(delay)
@@ -79,7 +80,7 @@ def _with_retries(
 
 
 @contextmanager
-def staged_path(dest: Path) -> Iterator[Path]:
+def staged_path(dest: Path) -> Generator[Path, None, None]:
     """Yield a private sibling of ``dest``, published over it only on success.
 
     The one temp-file-then-replace writer. Concurrent writers never share an
@@ -150,7 +151,7 @@ def request_json(
         if not _retryable(e):
             raise error_cls(str(e)) from e
         raise error_cls(
-            f"{service} API request failed after {e.attempts} attempts: {e}"
+            f"{service} API request failed after {e.attempts} attempts: {e}"  # ty: ignore[missing-attribute]
         ) from e
 
     try:
@@ -200,7 +201,7 @@ def stream_file(
             retry_delay=retry_delay,
         )
     except requests.RequestException as e:
-        after = f" after {e.attempts} attempts" if _retryable(e) else ""
+        after = f" after {e.attempts} attempts" if _retryable(e) else ""  # ty: ignore[missing-attribute]
         raise DataDownloadError(f"Failed to download {url}{after}: {e}") from e
     if sha256 is not None:
         with partial_path.open("rb") as downloaded:

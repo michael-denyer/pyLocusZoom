@@ -547,6 +547,20 @@ class TestLiftoverConfig:
 
         assert lifter.convert_coordinate("chr1", 999)[0][:2] == ("chr1", 1099)
 
+    def test_chain_path_accepts_an_unhashable_path_like(self, tmp_path):
+        path = tmp_path / "split.chain"
+        path.write_text(SPLIT_CHAIN)
+
+        class UnhashablePath:
+            __hash__ = None
+
+            def __fspath__(self):
+                return str(path)
+
+        lifter = LiftoverConfig(chain_path=UnhashablePath()).resolve()
+
+        assert lifter.convert_coordinate("chr1", 999)[0][:2] == ("chr1", 1099)
+
     def test_default_is_no_liftover(self):
         assert LiftoverConfig().resolve() is None
 

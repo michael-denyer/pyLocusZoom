@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, Optional, Union
@@ -255,7 +255,9 @@ def _resolve_plink(plink_path: Optional[str]) -> str:
 
 
 @contextmanager
-def _plink_workdir(working_dir: Optional[str], prefix: str) -> Iterator[str]:
+def _plink_workdir(
+    working_dir: Optional[str], prefix: str
+) -> Generator[str, None, None]:
     """Isolate one run and retain its files only under a caller-supplied parent."""
     parent = None
     if working_dir is not None:

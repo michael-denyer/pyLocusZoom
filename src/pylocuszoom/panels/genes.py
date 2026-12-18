@@ -3,7 +3,7 @@
 import warnings
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from typing import Any, Optional, Tuple
+from typing import Any, Iterable, Optional, Tuple
 
 import pandas as pd
 
@@ -56,6 +56,11 @@ def _position(value: Any) -> Any:
     return int(value) if float(value).is_integer() else value
 
 
+def _records(frame: pd.DataFrame) -> Iterable[Any]:
+    """Iterate rows as namedtuples, which pandas types as plain tuples."""
+    return frame.itertuples(index=False)
+
+
 def _gene_rows(
     genes: pd.DataFrame, exons: Optional[pd.DataFrame], region: RegionConfig
 ) -> list[_GeneRow]:
@@ -64,7 +69,7 @@ def _gene_rows(
     rows = []
     by_id: dict[str, list[int]] = defaultdict(list)
     by_name: dict[str, list[int]] = defaultdict(list)
-    for gene, position in zip(genes.itertuples(index=False), positions, strict=True):
+    for gene, position in zip(_records(genes), positions, strict=True):
         row = _GeneRow(
             _text(gene, "gene_name"),
             int(gene.start),
@@ -82,7 +87,7 @@ def _gene_rows(
         return rows
     spans: list[list[tuple[int, int]]] = [[] for _ in rows]
     unmatched = []
-    for exon in exons.itertuples(index=False):
+    for exon in _records(exons):
         parent = _text(exon, "gene_id")
         name = _text(exon, "gene_name")
         strand = _text(exon, "strand")

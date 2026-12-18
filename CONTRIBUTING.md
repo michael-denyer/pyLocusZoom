@@ -41,6 +41,12 @@ Python 3.11 and 3.12 are both supported and tested in CI.
   uv tool run ruff format --check src/ tests/
   ```
   If the format check fails, run `uv tool run ruff format src/ tests/` to fix.
+- **Type checker:** [ty](https://docs.astral.sh/ty/) `1.4.0` checks `src/`
+  through the `ty` hook, which CI runs. Run it alone with:
+  ```bash
+  uv run --locked --extra dev --extra all --with ty==1.4.0 ty check --error-on-warning
+  ```
+  `tests/` is out of scope: many tests pass wrong types on purpose.
 - **Tests:** `pytest` with `pytest-xdist` for parallelism, `pytest-randomly`
   for order-independence, and `pytest-timeout` for hang detection. Parallelism,
   the timeout, coverage and marker selection come from `addopts` in

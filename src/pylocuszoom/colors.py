@@ -10,18 +10,19 @@ appears. A theme change is an edit here rather than a grep across the package.
 
 import math
 from numbers import Real
-from typing import List, NamedTuple, Optional, Sequence, TypeVar
+from typing import Hashable, List, NamedTuple, Optional, Sequence, TypeVar
 
 import pandas as pd
 
 from .exceptions import ValidationError
 
 _Bin = TypeVar("_Bin")
+_Category = TypeVar("_Category", bound=Hashable)
 
 
 def _is_missing(value: Optional[float]) -> bool:
     """Check if value is None or NaN."""
-    return pd.api.types.is_scalar(value) and pd.isna(value)
+    return bool(pd.api.types.is_scalar(value) and pd.isna(value))
 
 
 def _cyclic_color(colors: List[str], idx: int) -> str:
@@ -158,7 +159,7 @@ def get_eqtl_color(effect: Optional[float]) -> str:
     Returns:
         Hex color code string.
     """
-    if _is_missing(effect):
+    if effect is None or _is_missing(effect):
         return LD_NA_COLOR
     return _find_eqtl_bin(effect).color
 
@@ -214,7 +215,7 @@ def get_ld_color(r2: Optional[float]) -> str:
         >>> get_ld_color(float('nan'))
         '#BEBEBE'
     """
-    if _is_missing(r2):
+    if r2 is None or _is_missing(r2):
         return LD_NA_COLOR
     return _find_ld_bin(r2).color
 
@@ -235,7 +236,7 @@ def get_ld_bin(r2: Optional[float]) -> str:
         >>> get_ld_bin(float('nan'))
         'NA'
     """
-    if _is_missing(r2):
+    if r2 is None or _is_missing(r2):
         return LD_NA_LABEL
     return _find_ld_bin(r2).label
 
@@ -304,7 +305,9 @@ def get_phewas_category_color(category_idx: int) -> str:
     return _cyclic_color(PHEWAS_CATEGORY_COLORS, category_idx)
 
 
-def get_phewas_category_palette(categories: List[str]) -> dict[str, str]:
+def get_phewas_category_palette(
+    categories: List[_Category],
+) -> dict[_Category, str]:
     """Get color palette mapping category names to colors.
 
     Args:

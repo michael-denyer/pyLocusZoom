@@ -28,6 +28,7 @@ from typing import (
     Protocol,
     Tuple,
     Union,
+    cast,
     runtime_checkable,
 )
 
@@ -426,7 +427,7 @@ def describe_drops(result: RegionLiftResult, chrom: Union[int, str]) -> str:
 def _build_name(build: Union[str, GenomeBuild, None]) -> str:
     """Name a target build in a message, by its assembly where it is known."""
     target = resolve_build(build)
-    return target.assembly_name if target else (build or "the target build")
+    return target.assembly_name if target else str(build or "the target build")
 
 
 class LeadDrop(Enum):
@@ -563,8 +564,10 @@ def lift_window(
                 describe_drops(result, chrom),
             )
         source_pos = frame.loc[result.lifted_df.index, Canonical.POS]
-        left = max(1, result.start - (int(source_pos.min()) - start))
-        right = max(result.end + (end - int(source_pos.max())), left + 1)
+        # A non-empty lift always has bounds.
+        lifted_start, lifted_end = cast(int, result.start), cast(int, result.end)
+        left = max(1, lifted_start - (int(source_pos.min()) - start))
+        right = max(lifted_end + (end - int(source_pos.max())), left + 1)
         if bounds is not None:
             left, right = min(bounds[0], left), max(bounds[1], right)
         bounds = left, right

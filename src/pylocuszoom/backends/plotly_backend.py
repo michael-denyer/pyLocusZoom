@@ -4,7 +4,7 @@ Interactive backend with hover tooltips and zoom/pan capabilities.
 """
 
 import html
-from typing import Any, List, Literal, Optional, Tuple, Union
+from typing import Any, List, Literal, Optional, Sequence, Tuple, Union
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -199,7 +199,7 @@ class PlotlyBackend:
             customdata = None
             hovertemplate = "x: %{x}<br>y: %{y:.2f}<extra></extra>"
 
-        marker = dict(
+        marker: dict[str, Any] = dict(
             color=marker_colors(colors),
             size=size,
             symbol=symbol,
@@ -417,7 +417,7 @@ class PlotlyBackend:
     def set_yticks(
         self,
         ax: _Panel,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
     ) -> None:
@@ -436,7 +436,7 @@ class PlotlyBackend:
     def set_xticks(
         self,
         ax: _Panel,
-        positions: List[float],
+        positions: Sequence[float],
         labels: List[str],
         fontsize: int = 10,
         rotation: int = 0,
@@ -778,8 +778,8 @@ class PlotlyBackend:
         self,
         ax: _Panel,
         data: Any,
-        x_coords: List[float],
-        y_coords: List[float],
+        x_coords: Sequence[float],
+        y_coords: Sequence[float],
         cmap_colors: List[str],
         vmin: float = 0.0,
         vmax: float = 1.0,
@@ -797,7 +797,8 @@ class PlotlyBackend:
         values = np.ma.asarray(data, dtype=float)
         mask = np.ma.getmaskarray(values)
         nan = np.isnan(values.data)
-        z = np.where(mask | nan, None, values.data)
+        # numpy's stubs reject None; the object array it gives is the point.
+        z = np.where(mask | nan, None, values.data)  # ty: ignore[no-matching-overload]
 
         colorscale = [[0, cmap_colors[0]], [1, cmap_colors[1]]]
 
@@ -820,7 +821,7 @@ class PlotlyBackend:
         if missing.any():
             fig.add_trace(
                 go.Heatmap(
-                    z=np.where(missing, 1, None).tolist(),
+                    z=np.where(missing, 1, None).tolist(),  # ty: ignore[no-matching-overload]
                     x=x_coords,
                     y=y_coords,
                     colorscale=[[0, LD_NA_COLOR], [1, LD_NA_COLOR]],

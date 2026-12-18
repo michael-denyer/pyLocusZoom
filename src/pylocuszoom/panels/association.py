@@ -1,7 +1,7 @@
 """The association panel: the scatter every regional figure is built around."""
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import pandas as pd
 
@@ -166,10 +166,12 @@ class AssociationPanel:
         )
         backend.set_xlim(ax, start, end)
 
+        # The plotter fills label_top_n through DisplayConfig.with_defaults.
+        label_top_n = cast(int, self.display.label_top_n)
         if (
             self.display.snp_labels
             and prepared.rs_col is not None
-            and self.display.label_top_n > 0
+            and label_top_n > 0
             and not df.empty
             and isinstance(backend, SupportsSNPLabels)
         ):
@@ -184,7 +186,7 @@ class AssociationPanel:
                 pos_col=Canonical.POS,
                 neglog10p_col="neglog10p",
                 rs_col=prepared.rs_col,
-                label_top_n=self.display.label_top_n,
+                label_top_n=label_top_n,
             )
 
         if self.recomb_df is not None and not self.recomb_df.empty:

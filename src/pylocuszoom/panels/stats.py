@@ -1,7 +1,7 @@
 """PheWAS and forest panels, each of which draws itself."""
 
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple, Union
+from typing import Any, Hashable, Optional, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -20,7 +20,9 @@ from ._shared import add_significance_line
 UNCATEGORISED = "Uncategorised"
 
 
-def _phewas_groups(df: pd.DataFrame) -> Tuple[pd.DataFrame, dict[str, str]]:
+def _phewas_groups(
+    df: pd.DataFrame,
+) -> Tuple[pd.DataFrame, dict[Hashable, str]]:
     """Assign every PheWAS row a drawing group and give each group a colour.
 
     Args:
@@ -73,7 +75,7 @@ class PhewasPanel:
     """
 
     data: pd.DataFrame
-    palette: dict[str, str]
+    palette: dict[Hashable, str]
     variant_id: str
     significance_threshold: Optional[float]
 

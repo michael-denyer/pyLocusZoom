@@ -51,17 +51,26 @@ def add_significance_line(
     if threshold is None:
         return
     value = -np.log10(threshold)
-    style = dict(
-        color=color,
-        linestyle=linestyle,
-        linewidth=linewidth,
-        alpha=alpha,
-        zorder=zorder,
-    )
     if axis == "x":
-        backend.axvline(ax, x=value, **style)
+        backend.axvline(
+            ax,
+            x=value,
+            color=color,
+            linestyle=linestyle,
+            linewidth=linewidth,
+            alpha=alpha,
+            zorder=zorder,
+        )
     else:
-        backend.axhline(ax, y=value, **style)
+        backend.axhline(
+            ax,
+            y=value,
+            color=color,
+            linestyle=linestyle,
+            linewidth=linewidth,
+            alpha=alpha,
+            zorder=zorder,
+        )
 
 
 def set_regional_pvalue_ylim(
