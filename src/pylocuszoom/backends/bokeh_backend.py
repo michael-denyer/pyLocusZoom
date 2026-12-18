@@ -598,7 +598,8 @@ class BokehBackend:
             background_fill_alpha=0.9,
             border_line_color="black",
             spacing=0,
-            padding=4,  # ty: ignore[invalid-argument-type]  # bokeh stubs type Padding as a Property
+            # bokeh's stubs type Padding as a Property.
+            padding=4,  # ty: ignore[invalid-argument-type]
             label_height=12,
             glyph_height=12,
         )
