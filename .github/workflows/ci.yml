@@ -248,8 +248,8 @@ jobs:
 
       - name: Install everystate
         env:
-          EVERYSTATE_VERSION: v0.4.12
-          EVERYSTATE_SHA256: 31bbdb3ccccd7da2bcdcd1c2c76cce58bbf68b64ffe33a5deaa34c038f0795e1
+          EVERYSTATE_VERSION: v0.4.13
+          EVERYSTATE_SHA256: 5eed54097e679e41b8e669b2b701eaf6c9b56167fd51589d611f8330968f9691
         run: |
           archive="$RUNNER_TEMP/everystate-linux-x64.tar.gz"
           curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --no-progress-meter \
