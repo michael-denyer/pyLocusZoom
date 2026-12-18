@@ -44,7 +44,7 @@ Python 3.11 and 3.12 are both supported and tested in CI.
 - **Type checker:** [ty](https://docs.astral.sh/ty/) `1.4.0` checks `src/`
   through the `ty` hook, which CI runs. Run it alone with:
   ```bash
-  uv run --extra dev --extra all --with ty==1.4.0 ty check
+  uv run --locked --extra dev --extra all --with ty==1.4.0 ty check --error-on-warning
   ```
   `tests/` is out of scope: many tests pass wrong types on purpose.
 - **Tests:** `pytest` with `pytest-xdist` for parallelism, `pytest-randomly`

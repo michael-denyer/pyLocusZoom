@@ -102,7 +102,7 @@ repos:
         name: ty type check
         entry: uv run --locked --extra dev --extra all --with ty==1.4.0 ty check --error-on-warning
         language: system
-        types: [python]
+        files: ^(src/.*\.py|pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
       - id: pytest-cov
