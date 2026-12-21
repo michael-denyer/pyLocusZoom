@@ -7,6 +7,7 @@ import pytest
 
 from pylocuszoom.backends import BUILTIN_BACKENDS, get_backend
 from pylocuszoom.colors import LD_HEATMAP_COLORS
+from pylocuszoom.exceptions import OptionalDependencyMissing
 from tests.figure_probes import PROBES
 
 
@@ -79,7 +80,7 @@ class TestBackendImportErrors:
     def test_missing_optional_backend_names_its_install_command(
         self, monkeypatch, name
     ):
-        """An uninstalled optional backend raises ImportError naming the pip command."""
+        """An uninstalled backend raises the package's error, naming the pip command."""
         from pylocuszoom import backends
 
         for cached in [m for m in sys.modules if m.split(".")[0] == name]:
@@ -90,8 +91,11 @@ class TestBackendImportErrors:
         )
         monkeypatch.delitem(backends._BACKENDS, name, raising=False)
 
-        with pytest.raises(ImportError, match=f"pip install {name}"):
+        with pytest.raises(
+            OptionalDependencyMissing, match=f"pip install {name}"
+        ) as error:
             backends.get_backend(name)
+        assert isinstance(error.value.__cause__, ImportError)
 
 
 class TestBackendCapabilities:

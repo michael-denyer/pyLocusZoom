@@ -301,6 +301,34 @@ class TestAutoGenes:
         assert [w.filename for w in caught] == [__file__]
         assert fig is not None
 
+    def test_assembly_mismatch_warning_points_at_the_plot_call(
+        self, small_regional_gwas_df, tmp_path
+    ):
+        """The warning names the caller's line on a fetch and on a cache hit."""
+        plotter = LocusZoomPlotter(
+            species="human", genome_build="GRCh37", auto_genes=True
+        )
+
+        with (
+            patch("pylocuszoom.reference_genes.cache_root", return_value=tmp_path),
+            patch(
+                "pylocuszoom._http.requests.get",
+                return_value=ok_response(gene_transcript_exon_payload()),
+            ) as mock_get,
+        ):
+            for _source in ("fetch", "cache"):
+                with pytest.warns(UserWarning, match="assembly 'GRCh38'") as caught:
+                    plotter.plot(
+                        small_regional_gwas_df,
+                        chrom=1,
+                        start=1_000_000,
+                        end=2_000_000,
+                        display=DisplayConfig(show_recombination=False),
+                    )
+                assert [w.filename for w in caught] == [__file__]
+
+        assert mock_get.call_count == 1
+
     def test_plot_stacked_auto_genes_overrides_constructor(
         self, small_regional_gwas_df
     ):

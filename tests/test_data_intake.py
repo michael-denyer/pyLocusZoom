@@ -6,11 +6,17 @@ import pytest
 from hypothesis import given
 from hypothesis import settings as hyp_settings
 
-from pylocuszoom import DisplayConfig, EqtlInput, GenomeWideConfig
+from pylocuszoom import (
+    DisplayConfig,
+    EqtlInput,
+    GenomeWideConfig,
+    ValidationError,
+    prepare_eqtl_for_plotting,
+    prepare_finemapping_for_plotting,
+)
 from pylocuszoom._data import prepare_pvalue_data
 from pylocuszoom.backends import BUILTIN_BACKENDS
 from pylocuszoom.colors import LEAD_SNP_COLOR
-from pylocuszoom.eqtl import prepare_eqtl_for_plotting
 from pylocuszoom.manhattan import prepare_categorical_data, prepare_genomewide_frames
 from pylocuszoom.plotter import LocusZoomPlotter
 from pylocuszoom.qq import prepare_qq_data
@@ -71,6 +77,39 @@ def test_eqtl_preparation_uses_the_shared_policy():
     result = prepare_eqtl_for_plotting(raw)
     expected = prepare_pvalue_data(raw, "p_value", "eqtl")
     pd.testing.assert_frame_equal(result, expected)
+
+
+@pytest.mark.parametrize(
+    "prepare", [prepare_eqtl_for_plotting, prepare_finemapping_for_plotting]
+)
+class TestPreparedRegion:
+    """A region is chrom, start and end together, or not given at all."""
+
+    FRAME = pd.DataFrame(
+        {"chr": [1, 1, 2], "pos": [10, 90, 10], "p_value": 0.01, "pip": 0.5}
+    )
+
+    @pytest.mark.parametrize(
+        "region",
+        [
+            {"chrom": 1},
+            {"start": 1},
+            {"end": 50},
+            {"chrom": 1, "start": 1},
+            {"chrom": 1, "end": 50},
+            {"start": 1, "end": 50},
+        ],
+        ids="+".join,
+    )
+    def test_part_of_a_region_is_rejected(self, prepare, region):
+        with pytest.raises(ValidationError):
+            prepare(self.FRAME, **region)
+
+    @pytest.mark.parametrize(
+        ("region", "rows"), [({}, 3), ({"chrom": 1, "start": 0, "end": 50}, 1)]
+    )
+    def test_whole_or_absent_region_is_accepted(self, prepare, region, rows):
+        assert len(prepare(self.FRAME, **region)) == rows
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,5 @@
 """Miami figure: the request, the two mirrored panels, and the plan builder."""
 
-import warnings
 from dataclasses import dataclass
 from typing import Any, Optional, Tuple, Union, cast
 
@@ -9,7 +8,7 @@ from ..backends.base import PlotBackend
 from ..backends.hover import HoverConfig
 from ..config import GenomeWideStyle
 from ..manhattan import GenomeLayout, PreparedManhattan
-from ..utils import normalize_chrom
+from ..utils import normalize_chrom, warn_user
 from .manhattan import ManhattanPanelSpec, share_y_max
 
 
@@ -107,8 +106,6 @@ def miami_plan(req: MiamiRequest) -> FigurePlan:
     )
     layout = cast(GenomeLayout, req.top.layout)
     highlights = []
-    # A plain loop: the stacklevel below counts ``miami_plan`` and
-    # ``plot_miami``, and a comprehension adds a frame on Python 3.10 and 3.11.
     for chrom, start, end in req.highlights:
         name = normalize_chrom(chrom)
         max_pos = layout.max_positions.get(name)
@@ -129,11 +126,7 @@ def miami_plan(req: MiamiRequest) -> FigurePlan:
                 f"it starts past the last plotted position on chromosome {name} "
                 f"({max_pos})"
             )
-        warnings.warn(
-            f"Highlight region {chrom}:{start}-{end} skipped; {why}",
-            UserWarning,
-            stacklevel=3,
-        )
+        warn_user(f"Highlight region {chrom}:{start}-{end} skipped; {why}")
     return FigurePlan(
         panels=[top, bottom],
         figsize=req.figsize,
