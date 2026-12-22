@@ -171,12 +171,15 @@ def _overlap_coordinates(
             error_class=EQTLValidationError,
         ),
     )
-    data = prepare_pvalue_data(
-        df[[p_col]], p_col, "coloc", out_col=None, error_class=EQTLValidationError
-    )
-    positions = absolute_positions(
-        df[pos_col], pos_col, error_class=EQTLValidationError
-    )
+    try:
+        data = prepare_pvalue_data(
+            df[[p_col]], p_col, "coloc", out_col=None, error_class=EQTLValidationError
+        )
+        positions = absolute_positions(
+            df[pos_col], pos_col, error_class=EQTLValidationError
+        )
+    except EQTLValidationError as error:
+        raise EQTLValidationError(f"{name}: {error}") from error
     if chrom_col in df.columns:
         if df[chrom_col].isna().any():
             raise EQTLValidationError(

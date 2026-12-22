@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GenomeWideStyle` rejects an infinite `line_width` by that name. It was accepted, and saving a matplotlib plot as PDF then failed with an error that did not name the field.
 - `LDHeatmapInput` rejects an infinite `height` by that name. The error named `height_ratios`, which is not an argument.
 - A figure size that is infinite, NaN, zero or negative raises `ValidationError`. Most raised an error from the plotting library, such as `cannot convert float infinity to integer`, and bokeh, and matplotlib for some plots, drew a figure of zero width. `DisplayConfig` and `ColocConfig` reject an infinite or NaN `figsize` when they are built. A stacked regional plot still accepts a height of zero or less, which means no minimum height.
-- The errors of `calculate_colocalization_overlap` about columns and chromosomes name the faulty frame. A missing or non-numeric column in the GWAS frame was reported as "eQTL DataFrame", and the chromosome errors named neither.
+- Every error of `calculate_colocalization_overlap` about a frame says whether it is the GWAS or the eQTL one. A missing or non-numeric column in the GWAS frame was reported as "eQTL DataFrame", and the errors about positions, p-value ranges and chromosomes named neither.
 - `calculate_colocalization_overlap` raises `EQTLValidationError` when a frame has two chromosome columns of the same name, as it does for position and p-value columns. It raised a plain `ValueError` from pandas.
 
 ## [5.7.0] - 2026-12-22
