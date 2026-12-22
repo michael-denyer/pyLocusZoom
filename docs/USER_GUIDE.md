@@ -22,6 +22,7 @@ Comprehensive documentation for pyLocusZoom - regional association plots for GWA
   - [QQ Plots](#qq-plots)
   - [Stacked Manhattan Plots](#stacked-manhattan-plots)
   - [Manhattan and QQ Side-by-Side](#manhattan-and-qq-side-by-side)
+  - [Suggestive line, footer and inflation factor](#suggestive-line-footer-and-inflation-factor)
 - [Backends](#backends)
   - [Matplotlib (Static)](#matplotlib-static)
   - [Plotly (Interactive)](#plotly-interactive)
@@ -659,6 +660,7 @@ fig.savefig("manhattan.png", dpi=150)
 - A key to the threshold lines, such as `P = 5e-08` (see [Threshold key](#threshold-key))
 - Automatic cumulative position calculation
 - Chromosome labels on x-axis
+- Optional [suggestive line and footer](#suggestive-line-footer-and-inflation-factor)
 
 **Categorical Manhattan plots** (PheWAS-style) put a category on the x axis
 instead of genomic position:
@@ -770,6 +772,7 @@ fig.savefig("manhattan_stacked.png", dpi=150)
 - Independent y-axes per panel
 - Panel labels for study identification
 - Optional overall figure title
+- Optional [suggestive line and footer](#suggestive-line-footer-and-inflation-factor)
 
 ### Manhattan and QQ Side-by-Side
 
@@ -798,24 +801,7 @@ fig.savefig("manhattan_qq.png", dpi=150)
 - Shared significance threshold line on Manhattan
 - Confidence band and λ on QQ plot
 - Optional overall figure title
-
-Three optional arguments, all off by default:
-
-| Argument | Default | Effect |
-|----------|---------|--------|
-| `suggestive_threshold` | None | P-value for a second, blue dashed line on the Manhattan panel, such as `1e-5`. |
-| `lambda_gc` | None | Inflation factor shown on the QQ panel instead of the one computed from the plotted p-values. |
-| `footer` | None | One small italic grey line under both panels, such as the sample size or model. |
-
-```python
-fig = plotter.plot_manhattan_qq(
-    gwas_df,
-    significance_threshold=0.05 / len(gwas_df),
-    suggestive_threshold=1e-5,
-    lambda_gc=lambda_from_pipeline,
-    footer="n = 2,345 dogs | GEMMA LMM",
-)
-```
+- Optional [suggestive line, footer and your own λ](#suggestive-line-footer-and-inflation-factor)
 
 ### Stacked Manhattan and QQ
 
@@ -858,6 +844,41 @@ Manhattan-QQ grid leaves 8% of the figure height between rows, enough at
 ordinary sizes, but the rows of a plotly `plot_manhattan_stacked` are 2% apart,
 so a title there covers the bottom of the panel above. Keep plotly stacks at
 `"inside"`.
+
+### Suggestive line, footer and inflation factor
+
+`plot_manhattan` (genomic and categorical), `plot_manhattan_stacked`,
+`plot_manhattan_qq` and `plot_manhattan_qq_stacked` take these optional
+arguments. Each defaults to `None`, which leaves the figure as it is.
+
+| Argument | Methods | Effect |
+|----------|---------|--------|
+| `suggestive_threshold` | All four | P-value for a second, blue dashed line on every Manhattan panel, such as `1e-5`. |
+| `footer` | All four | One small italic grey line under the panels, such as the sample size or model. |
+| `lambda_gc` | `plot_manhattan_qq` | Inflation factor shown on the QQ panel instead of the one computed from the plotted p-values. |
+| `lambda_gc` | `plot_manhattan_qq_stacked` | A sequence of inflation factors, one per DataFrame. A `None` or NaN entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`. |
+
+```python
+fig = plotter.plot_manhattan_qq(
+    gwas_df,
+    significance_threshold=0.05 / len(gwas_df),
+    suggestive_threshold=1e-5,
+    lambda_gc=lambda_from_pipeline,
+    footer="n = 2,345 dogs | GEMMA LMM",
+)
+
+fig = plotter.plot_manhattan_qq_stacked(
+    [discovery_df, replication_df, meta_df],
+    panel_labels=["Discovery", "Replication", "Meta-analysis"],
+    suggestive_threshold=1e-5,
+    lambda_gc=[1.02, 1.01, None],  # computes the meta-analysis value
+    footer="GEMMA LMM, 10 principal components",
+)
+```
+
+The panels move up until their x labels clear the footer. If a matplotlib
+figure is too short for both, the call raises `ValidationError`. Pass a taller
+`figsize`.
 
 ### Styling genome-wide plots
 

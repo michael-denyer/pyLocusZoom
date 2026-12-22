@@ -78,6 +78,7 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Config models, including the regional option surface | `tests/test_config.py` |
 | `ManhattanPlotter`: construction, input boundary, threshold defaults | `tests/test_manhattan_plotter.py` |
 | `ManhattanPlotter`: output of each `plot_*` method | `tests/test_manhattan_plotter_methods.py` |
+| `ManhattanPlotter`: `suggestive_threshold`, `footer` and `lambda_gc` on every method that takes them | `tests/test_manhattan_options.py` |
 | Manhattan and QQ pure data preparation | `tests/test_manhattan.py`, `tests/test_qq.py` |
 | `GenomeWideStyle` across the genome-wide plotters | `tests/test_genomewide_style.py` |
 | The threshold key on Manhattan and Miami panels, on every backend | `tests/test_threshold_legend.py` |

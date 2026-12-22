@@ -244,6 +244,52 @@ def test_footer_room_survives_the_layout(backend_name):
     assert grown == pytest.approx(one_line)
 
 
+class _TallLabelPanel:
+    """A panel whose slanted x label hangs far below the default bottom margin."""
+
+    def __init__(self, label="Endocrine and metabolic disorders"):
+        self.label = label
+
+    def draw(self, backend, ax):
+        backend.scatter(ax, pd.Series([1.0]), pd.Series([1.0]), colors="black")
+        backend.set_xticks(ax, [1.0], [self.label], fontsize=10, rotation=45)
+        backend.set_xlabel(ax, "Category", fontsize=12)
+
+
+def test_matplotlib_footer_is_written_below_tall_x_labels():
+    fig = render_figure(
+        get_backend("matplotlib"),
+        FigurePlan(panels=[_TallLabelPanel()], figsize=(12.0, 5.0), footer="n = 1,234"),
+    )
+
+    fig.canvas.draw()
+    (footer,) = fig.texts
+    assert footer.get_window_extent().y0 >= 0
+    assert fig.axes[0].get_tightbbox().y0 > footer.get_window_extent().y1
+
+
+def test_matplotlib_footer_needs_a_figure_with_room_for_the_x_labels():
+    plan = FigurePlan(
+        panels=[_TallLabelPanel(label="long label " * 12)],
+        figsize=(12.0, 5.0),
+        footer="n = 1,234",
+    )
+
+    with pytest.raises(ValidationError, match="taller figsize"):
+        render_figure(get_backend("matplotlib"), plan)
+
+
+def test_plotly_footer_margin_holds_tall_x_labels():
+    fig = render_figure(
+        get_backend("plotly"),
+        FigurePlan(panels=[_TallLabelPanel()], figsize=(12.0, 9.0), footer="n = 1,234"),
+    )
+
+    # plotly.js widens the margin to 164 px for these labels, measured in
+    # Chrome. A smaller margin here would put the footer over them.
+    assert fig.layout.margin.b >= 164 + 20
+
+
 @pytest.mark.parametrize("backend_name", BUILTIN_BACKENDS)
 def test_render_writes_exactly_one_footer(backend_name):
     """set_footer is not idempotent on any backend, so render_figure calls it once."""

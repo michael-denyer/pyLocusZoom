@@ -4,6 +4,7 @@ Interactive backend with hover tooltips and zoom/pan capabilities.
 """
 
 import html
+import math
 from typing import Any, List, Literal, Optional, Sequence, Tuple, Union
 
 import pandas as pd
@@ -95,6 +96,20 @@ def _subplots(
             )
             panels.append(panel)
     return fig, panels
+
+
+def _xaxis_depth(axis: go.layout.XAxis) -> float:
+    """Estimate the pixels an x axis's tick labels and title take below it.
+
+    plotly.js measures the text in the browser and widens the margin to fit,
+    so the margin a figure ends up with is not known here. The constants are
+    fitted to the margins Chrome gives, on the generous side.
+    """
+    size = axis.tickfont.size or 12
+    angle = math.radians(axis.tickangle or 0)
+    longest = max(map(len, axis.ticktext or ()), default=0)
+    ticks = size * (0.7 * longest * abs(math.sin(angle)) + 1.3 * math.cos(angle))
+    return ticks + (axis.title.font.size + 20 if axis.title.text else 0)
 
 
 def _legend_glyph(entry: LegendEntry) -> dict:
@@ -509,8 +524,9 @@ class PlotlyBackend:
         )
 
     def set_footer(self, fig: go.Figure, text: str, fontsize: int = 10) -> None:
-        """Grow the bottom margin by one text line and write the footer in it."""
-        bottom = fig.layout.margin.b + 2 * fontsize
+        """Fit the bottom margin to the x labels and one text line for the footer."""
+        depth = max(_xaxis_depth(axis) for axis in fig.select_xaxes())
+        bottom = max(fig.layout.margin.b, math.ceil(depth)) + 2 * fontsize
         fig.update_layout(margin=dict(b=bottom))
         fig.add_annotation(
             text=f"<i>{html.escape(text, quote=False)}</i>",
