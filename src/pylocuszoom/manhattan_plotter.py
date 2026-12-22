@@ -107,6 +107,8 @@ def _lambda_per_panel(
 ) -> Sequence[Optional[float]]:
     """Return one inflation factor per panel, None where it is to be computed.
 
+    A float array or Series holds a missing entry as NaN, so NaN counts as None.
+
     Raises:
         ValidationError: If ``lambda_gc`` does not hold one value per frame. A
             bare number would label every study with the same factor.
@@ -118,7 +120,7 @@ def _lambda_per_panel(
             "lambda_gc must be a sequence with one value per GWAS DataFrame "
             f"({n_panels}), got {lambda_gc!r}"
         )
-    return lambda_gc
+    return [None if pd.isna(value) else value for value in lambda_gc]
 
 
 class ManhattanPlotter:
@@ -548,8 +550,8 @@ class ManhattanPlotter:
                 every Manhattan panel, such as 1e-5. None draws none.
             lambda_gc: Genomic inflation factors to show on the QQ panels, one
                 per DataFrame, for a caller who computed them another way. A
-                None entry computes that panel's factor from its plotted
-                p-values, and None computes every one.
+                None or NaN entry computes that panel's factor from its
+                plotted p-values, and None computes every one.
             footer: One small italic line under the panels, or None for none.
             style: Palette, points, fonts and chromosome axis, shared by
                 every panel.

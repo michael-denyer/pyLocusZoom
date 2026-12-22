@@ -130,6 +130,18 @@ class TestLambdaGc:
 
         assert _lambdas("matplotlib", fig) == ["λ = 1.010", "λ = 1.020", "λ = 1.030"]
 
+    @pytest.mark.parametrize("container", [list, np.array, pd.Series])
+    def test_a_nan_entry_is_computed(self, frames, container):
+        """A float array or Series holds a missing entry as NaN, not None."""
+        plotter = ManhattanPlotter(species="human")
+
+        computed = _lambdas("matplotlib", plotter.plot_manhattan_qq_stacked(frames))
+        fig = plotter.plot_manhattan_qq_stacked(
+            frames, lambda_gc=container([1.01, np.nan, 1.03])
+        )
+
+        assert _lambdas("matplotlib", fig) == ["λ = 1.010", computed[1], "λ = 1.030"]
+
     @pytest.mark.parametrize(
         "value", [1.05, np.float64(1.05), "1.05", [], [1.05], [1.0] * 4, [[1.0]] * 3]
     )

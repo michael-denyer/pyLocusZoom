@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `plot_manhattan`, `plot_manhattan_stacked` and `plot_manhattan_qq_stacked` take `suggestive_threshold` and `footer`, as `plot_manhattan_qq` does. A categorical `plot_manhattan` takes both too.
-- `plot_manhattan_qq_stacked` takes `lambda_gc`, a sequence with one inflation factor per DataFrame. A `None` entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`.
+- `plot_manhattan_qq_stacked` takes `lambda_gc`, a sequence with one inflation factor per DataFrame. A `None` or NaN entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`.
 
 ### Fixed
 

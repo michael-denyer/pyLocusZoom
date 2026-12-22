@@ -856,7 +856,7 @@ arguments. Each defaults to `None`, which leaves the figure as it is.
 | `suggestive_threshold` | All four | P-value for a second, blue dashed line on every Manhattan panel, such as `1e-5`. |
 | `footer` | All four | One small italic grey line under the panels, such as the sample size or model. |
 | `lambda_gc` | `plot_manhattan_qq` | Inflation factor shown on the QQ panel instead of the one computed from the plotted p-values. |
-| `lambda_gc` | `plot_manhattan_qq_stacked` | A sequence of inflation factors, one per DataFrame. A `None` entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`. |
+| `lambda_gc` | `plot_manhattan_qq_stacked` | A sequence of inflation factors, one per DataFrame. A `None` or NaN entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`. |
 
 ```python
 fig = plotter.plot_manhattan_qq(
