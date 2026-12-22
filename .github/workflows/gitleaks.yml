@@ -60,8 +60,9 @@ jobs:
           status=0
           # shellcheck disable=SC2086 # gitleaks splits --log-opts on spaces too
           git log -p -U0 $log_opts > /dev/null 2> "$git_stderr" || status=$?
-          # The prefix stops git's text from being read as a workflow command.
-          sed 's/^/[git] /' "$git_stderr" >&2
+          # The runner obeys ##[ anywhere in a line and :: at the start of one, so
+          # drop every # and carriage return from git's text and prefix each line.
+          tr -d '#\r' < "$git_stderr" | sed 's/^/[git] /' >&2
           if [ "$status" -ne 0 ] || grep -v -F \
               -e 'exhaustive rename detection was skipped' \
               -e 'inexact rename detection was skipped' \
