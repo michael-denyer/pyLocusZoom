@@ -292,8 +292,17 @@ class TestCalculateColocalizationOverlap:
             lambda df: df.assign(p_value="text"),
             lambda df: df.assign(chr=None),
             lambda df: df.drop(columns="chr"),
+            lambda df: df.assign(pos=1.5),
+            lambda df: df.assign(p_value=2.0),
         ],
-        ids=["no-position", "text-p-value", "null-chromosome", "no-chromosome"],
+        ids=[
+            "no-position",
+            "text-p-value",
+            "null-chromosome",
+            "no-chromosome",
+            "fractional-position",
+            "p-value-above-one",
+        ],
     )
     def test_overlap_error_names_the_faulty_frame(self, faulty, fault):
         frame = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [1e-8]})
