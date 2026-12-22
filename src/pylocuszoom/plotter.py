@@ -9,7 +9,6 @@ Supports multiple backends:
 - bokeh: Interactive HTML for dashboards
 """
 
-import warnings
 from typing import Any, Callable, List, Optional, TypeVar, Union, cast
 
 import pandas as pd
@@ -55,7 +54,7 @@ from .recombination import get_recombination_rate_for_region
 from .reference_genes import get_genes_for_build, source_for
 from .schemas import RECOMBINATION_PLOT
 from .species import Species, resolve_species
-from .utils import DataFrameLike, to_pandas
+from .utils import DataFrameLike, to_pandas, warn_user
 from .validation import check
 
 T = TypeVar("T")
@@ -72,16 +71,11 @@ def _optional_layer(
     ones listed in ``skip`` (every ``PyLocusZoomError`` by default) into one
     ``UserWarning`` pointing at the caller's ``plot()`` or ``plot_stacked()``
     line, and the figure is drawn without the layer.
-
-    The stacklevel counts on one call path: the public method, then
-    ``_render_regional``, then ``_resolve_annotations`` or
-    ``_association_panels``, which call this directly. The latter's loop stays
-    a plain ``for``: a comprehension adds a frame on Python 3.10 and 3.11.
     """
     try:
         return build()
     except skip or PyLocusZoomError as e:
-        warnings.warn(f"{what} skipped; {e}", UserWarning, stacklevel=5)
+        warn_user(f"{what} skipped; {e}")
         return None
 
 
@@ -410,7 +404,7 @@ class LocusZoomPlotter:
                 notes.append(f"{dropped}; the lead is auto-detected instead")
             prepared.append(source.prepare(lifted))
         for note in dict.fromkeys(notes):
-            warnings.warn(note, stacklevel=4)
+            warn_user(note)
         target = RegionConfig(chrom=region.chrom, start=window.start, end=window.end)
         return target, prepared
 

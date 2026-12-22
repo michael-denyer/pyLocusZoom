@@ -1,6 +1,5 @@
 """The gene-track panel: gene bodies, exons, strand arrows, and labels."""
 
-import warnings
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from typing import Any, Iterable, Optional, Tuple
@@ -21,6 +20,7 @@ from ..gene_track import (
     filter_genes_by_region,
 )
 from ..schemas import EXONS_PLOT, GENES_PLOT
+from ..utils import warn_user
 from ..validation import check
 
 
@@ -114,12 +114,10 @@ def _gene_rows(
         else:
             unmatched.append(f"{span} for {parent or name!r}")
     if unmatched:
-        warnings.warn(
+        warn_user(
             f"exons_df: no gene in genes_df matches {len(unmatched)} exon(s), "
             f"including {unmatched[0]}, so they are not drawn. Match gene_id, "
-            "or gene_name with a containing span and the same strand.",
-            UserWarning,
-            stacklevel=6,
+            "or gene_name with a containing span and the same strand."
         )
     return [replace(row, exons=tuple(found)) for row, found in zip(rows, spans)]
 

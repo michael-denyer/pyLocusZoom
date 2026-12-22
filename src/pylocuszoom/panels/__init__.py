@@ -10,12 +10,12 @@ together and :data:`RegionalPanel` is the union over them.  The panels of the
 other families have one caller each and are imported from their own module.
 """
 
-import warnings
 from typing import List, Optional, Union
 
 import pandas as pd
 
 from ..config import LDHeatmapInput, PanelInputs, RegionConfig
+from ..utils import warn_user
 from .association import AssociationInput, AssociationPanel, AssociationSource
 from .eqtl import EqtlPanel
 from .finemapping import FinemappingPanel
@@ -105,11 +105,7 @@ def ld_heatmap_panels(
         metric=heatmap.metric,
     )
     if len(panel.snp_ids) < 2:
-        warnings.warn(
-            "LD heatmap skipped because only one SNP overlaps the region",
-            UserWarning,
-            stacklevel=4,
-        )
+        warn_user("LD heatmap skipped because only one SNP overlaps the region")
         return []
     return [panel]
 

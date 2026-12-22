@@ -18,7 +18,6 @@ Use species-specific recombination maps instead (see recombination.py).
 
 import functools
 import re
-import warnings
 from urllib.parse import quote
 
 import pandas as pd
@@ -36,7 +35,7 @@ from .exceptions import EnsemblAPIError, ValidationError
 from .genome_build import assembly_token
 from .logging import logger
 from .species import Species, ensembl_species_name
-from .utils import normalize_chrom
+from .utils import normalize_chrom, warn_user
 
 # Ensembl API limits regions to 5Mb
 ENSEMBL_MAX_REGION_SIZE = 5_000_000
@@ -131,14 +130,12 @@ def _warn_on_assembly_mismatch(
         return
     if _is_accession_of(genome_build, assembly, species):
         return
-    warnings.warn(
+    warn_user(
         f"Ensembl returned {species} annotations on assembly {assembly!r}, but "
         f"genome_build is {genome_build!r}. Ensembl serves one assembly per "
         f"species and ignores requests for any other, so these gene coordinates "
         f"do not line up with your data. Supply genes_df yourself in "
-        f"{genome_build!r} coordinates, or set genome_build={assembly!r}.",
-        UserWarning,
-        stacklevel=2,
+        f"{genome_build!r} coordinates, or set genome_build={assembly!r}."
     )
 
 

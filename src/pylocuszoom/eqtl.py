@@ -12,7 +12,12 @@ from ._data import absolute_positions, prepare_pvalue_data, validate_threshold
 from .exceptions import EQTLValidationError
 from .logging import logger
 from .schemas import Canonical, eqtl_plot_spec
-from .utils import filter_by_region, normalize_chrom, normalize_chrom_series
+from .utils import (
+    filter_by_region,
+    normalize_chrom,
+    normalize_chrom_series,
+    whole_region,
+)
 from .validation import ColumnSpec, check
 
 
@@ -98,14 +103,19 @@ def prepare_eqtl_for_plotting(
         pos_col: Column name for position.
         p_col: Column name for p-value.
         gene: Optional gene to filter for.
-        chrom: Optional chromosome for region filtering.
-        start: Optional start position for region filtering.
-        end: Optional end position for region filtering.
+        chrom: Chromosome of the region to keep. Give chrom, start and end
+            together, or none of them to keep every row.
+        start: Start position of the region.
+        end: End position of the region.
         chrom_col: Chromosome column for region filtering, or None to filter
             by position only.
 
     Returns:
         Prepared DataFrame with neglog10p column added.
+
+    Raises:
+        ValidationError: If only some of chrom, start and end are given, or
+            the frame fails the eQTL contract.
     """
     check(df, eqtl_plot_spec(pos_col, p_col))
 
@@ -116,9 +126,10 @@ def prepare_eqtl_for_plotting(
         result = filter_eqtl_by_gene(result, gene)
 
     # Filter by region if specified
-    if chrom is not None and start is not None and end is not None:
+    region = whole_region(chrom, start, end)
+    if region is not None:
         result = filter_eqtl_by_region(
-            result, chrom, start, end, pos_col=pos_col, chrom_col=chrom_col
+            result, *region, pos_col=pos_col, chrom_col=chrom_col
         )
 
     return prepare_pvalue_data(result, p_col, "eqtl")

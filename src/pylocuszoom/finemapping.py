@@ -12,7 +12,7 @@ import pandas as pd
 from .exceptions import FinemappingValidationError, ValidationError
 from .logging import logger
 from .schemas import Canonical, finemapping_plot_spec
-from .utils import filter_by_region
+from .utils import filter_by_region, whole_region
 from .validation import check
 
 _CS_ID_MIN = -(2**63)
@@ -164,23 +164,29 @@ def prepare_finemapping_for_plotting(
         df: Raw fine-mapping DataFrame.
         pos_col: Column name for position.
         pip_col: Column name for PIP.
-        chrom: Optional chromosome for region filtering.
-        start: Optional start position for region filtering.
-        end: Optional end position for region filtering.
+        chrom: Chromosome of the region to keep. Give chrom, start and end
+            together, or none of them to keep every row.
+        start: Start position of the region.
+        end: End position of the region.
         chrom_col: Chromosome column for region filtering, or None to filter
             by position only.
 
     Returns:
         Prepared DataFrame sorted by position.
+
+    Raises:
+        ValidationError: If only some of chrom, start and end are given, or
+            the frame fails the fine-mapping contract.
     """
     check(df, finemapping_plot_spec(pos_col, pip_col))
 
     result = df.copy()
 
     # Filter by region if specified
-    if chrom is not None and start is not None and end is not None:
+    region = whole_region(chrom, start, end)
+    if region is not None:
         result = filter_finemapping_by_region(
-            result, chrom, start, end, pos_col=pos_col, chrom_col=chrom_col
+            result, *region, pos_col=pos_col, chrom_col=chrom_col
         )
 
     # Sort by position for line plotting
