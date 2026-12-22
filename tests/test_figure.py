@@ -152,16 +152,27 @@ def test_empty_plan_is_rejected():
         ({"height_ratios": [1, 0, 1]}, "height_ratios"),
         ({"height_ratios": [1, True, 1]}, "height_ratios"),
         ({"width_ratios": [float("inf")]}, "width_ratios"),
+        ({"figsize": (float("inf"), 6)}, "figsize"),
+        ({"figsize": (8, float("nan"))}, "figsize"),
+        ({"figsize": (0, 6)}, "figsize"),
+        ({"figsize": (8, -1)}, "figsize"),
     ],
 )
 def test_invalid_grid_is_rejected_before_figure_creation(options, problem):
     backend = RecordingBackend()
     with pytest.raises(ValidationError, match=problem):
         plan = FigurePlan(
-            panels=[_Panel() for _ in range(3)], figsize=(8, 6), **options
+            **{"panels": [_Panel() for _ in range(3)], "figsize": (8, 6), **options}
         )
         render_figure(backend, plan)
     assert backend.calls == []
+
+
+def test_a_figsize_with_a_unit_reaches_the_backend():
+    """matplotlib 3.11 reads (30, 12, "cm")."""
+    backend = RecordingBackend()
+    render_figure(backend, FigurePlan(panels=[_Panel()], figsize=(30, 12, "cm")))
+    assert backend.calls[0][2]["figsize"] == (30, 12, "cm")
 
 
 @pytest.mark.parametrize("n_axes", [1, 3])

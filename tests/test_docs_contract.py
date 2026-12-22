@@ -7,7 +7,8 @@ CODEMAP.md to ``pylocuszoom.__all__``. The third pins the USER_GUIDE API
 Stability tables to the core and toolbox tiers of ``__all__``. The fourth
 resolves the links to this repository's own files, which the link checker
 skips. The fifth pins the version in CITATION.cff and the bio.tools entry to
-the package's.
+the package's. The sixth looks up each name that CONTEXT.md quotes in the
+source.
 """
 
 import json
@@ -182,3 +183,24 @@ def test_citation_and_registry_entry_carry_the_package_version():
 
     assert re.search(r"^version: (.+)$", citation, flags=re.M).group(1) == version
     assert entry["version"] == [version]
+
+
+def test_context_quotes_only_names_that_exist_in_the_source():
+    """A renamed class or module leaves its old name behind in CONTEXT.md."""
+    package = REPO_ROOT / "src" / "pylocuszoom"
+    sources = {str(path.relative_to(package)): path for path in package.rglob("*.py")}
+    words = {
+        word
+        for path in sources.values()
+        for word in re.findall(r"\w+", path.read_text())
+    }
+    quoted = re.findall(r"`([^`\n]+)`", (REPO_ROOT / "CONTEXT.md").read_text())
+
+    def exists(name: str) -> bool:
+        if name.endswith(".py"):
+            return name in sources
+        return set(re.findall(r"[A-Za-z_]\w{2,}", name)) <= words
+
+    assert quoted, "CONTEXT.md quotes no names; has its format changed?"
+    missing = sorted({name for name in quoted if not exists(name)})
+    assert not missing, f"CONTEXT.md names not in the source: {missing}"

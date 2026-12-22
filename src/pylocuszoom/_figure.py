@@ -77,9 +77,17 @@ class FigurePlan:
     hspace: Optional[float] = 0.08
 
     def validated_row_count(self) -> int:
-        """Check the grid and its ratios before allocating any axes."""
+        """Check the size, the grid and its ratios before allocating any axes."""
         if not self.panels:
             raise ValidationError("Figure plan must contain at least one panel")
+        # Only the numbers: matplotlib also reads a unit, as in (30, 12, "cm").
+        if self.figsize is not None and any(
+            isinstance(side, Real) and not 0 < side < float("inf")
+            for side in self.figsize
+        ):
+            raise ValidationError(
+                f"figsize must be positive and finite, got {self.figsize}"
+            )
         if type(self.n_cols) is not int or self.n_cols < 1:
             raise ValidationError("n_cols must be a positive integer")
         rows, remainder = divmod(len(self.panels), self.n_cols)
@@ -110,8 +118,8 @@ def render_figure(backend: PlotBackend, plan: FigurePlan) -> Any:
     """Create the figure a plan describes, draw its panels, and finalize it.
 
     Raises:
-        ValidationError: If the grid or its ratios are invalid, or the backend
-            does not return one axis per panel.
+        ValidationError: If the size, the grid or its ratios are invalid, or the
+            backend does not return one axis per panel.
     """
     fig, axes = _create_figure(backend, plan)
     if len(axes) != len(plan.panels):

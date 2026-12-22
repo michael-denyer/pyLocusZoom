@@ -30,13 +30,14 @@ visualization concepts the library renders. Settled decisions live in
 - **`PlotBackend` primitive protocol** (`backends/base.py`) — the external
   rendering seam. Structural (`typing.Protocol`); matplotlib, Plotly, and Bokeh
   are adapters. Documented public extension point via `@register_backend`.
-- **Semantic renderers** — own panel composition, axes, legends, and layout,
-  translating backend-neutral figure intent into primitive calls
-  (`ManhattanQQRenderer`, `MiamiRenderer`, `ColocRenderer`, `StatsRenderer`,
-  `LDHeatmapRenderer`, `RegionalPlotComposer`).
-- **`RegionalPlotComposer` + `RegionalFigurePlan`** (`_regional.py`) — the deep
-  renderer for regional figures; accepts a typed, ordered panel plan and owns
-  figure creation, axis assignment, and dispatch.
+- **Panels** (`panels/`) — each holds prepared data and has a `draw(backend, ax)`
+  method that turns it into primitive calls on one axis (`AssociationPanel`,
+  `GenePanel`, `ManhattanPanelSpec`, `QQPanelSpec`, `MiamiPanel`, `ColocPanel`,
+  `PhewasPanel`, `ForestPanel`, `LDHeatmapPanel`).
+- **`FigurePlan` + `render_figure`** (`_figure.py`, ADR-0007) — every plot family
+  describes its figure as an ordered list of panels on a grid. `render_figure` is
+  the only code above `backends/` that creates a figure, assigns its axes, or
+  finalizes its layout.
 - **`ColumnSpec` + `Column` + `check`** (`validation.py`) — the validation
   engine: a frozen contract that declares each column once (domain, presence,
   nulls, bounds) and orders pairs of columns, run in fixed order with every
@@ -45,26 +46,28 @@ visualization concepts the library renders. Settled decisions live in
   family, in two tiers: strict for a file a loader parsed (such as `EQTL_LOAD`
   and `gwas_load_spec`), more permissive for a frame the caller assembled (such
   as `GENES_PLOT` and `gwas_plot_spec`).
-- **`prepare_pvalue_data`** (`_data.py`) — the p-value intake owner: filters
-  invalid p-values and produces `neglog10p`, with `allow_zero` distinguishing the
-  Manhattan convention (0 allowed, clipped) from the strict eQTL `(0, 1]` domain.
-- **Download port** (`recombination._download_with_progress`) — the single
-  network seam every recomb/liftover fetch routes through.
-- **Ensembl `cache_dir` port** (`ensembl.py`) — injected cache directory; HTTP
-  behind `_make_ensembl_request`.
+- **`prepare_pvalue_data`** (`_data.py`) — the p-value intake owner: drops or
+  rejects invalid p-values and produces `neglog10p`. `P_VALUE_POLICY` states each
+  family's rule. Its `allow_zero` distinguishes the Manhattan convention (0
+  allowed, clipped) from the strict eQTL `(0, 1]` domain.
+- **HTTP transport** (`_http.py`) — the single network seam. `stream_file` fetches
+  recombination maps and liftover chains, `request_json` fetches Ensembl and UCSC
+  annotations, and both retry the same way.
+- **Gene `cache_dir` port** (`reference_genes.get_genes_for_build`) — injected
+  cache directory, with `_gene_cache.py` as the only reader and writer.
 
 ### Load-bearing intake distinctions (not defects)
 
 - **GWAS two-tier strictness** — load-time validation (`schemas.py`) is strict
   (numeric, `(0, 1]`, non-positive positions); plot-time validation
-  (`validation.validate_gwas_df`) checks only columns + non-empty, deferring p-value
+  (`gwas_plot_spec`) checks only columns + non-empty, deferring p-value
   policy to `prepare_pvalue_data` so the Manhattan `p=0` convention survives.
 - **eQTL `gene` requirement** — required at load (multi-gene GTEx files keyed by
   gene) but optional at plot (frames may already be gene-filtered). Same
   intentional two-tier shape as GWAS.
-- **Nulls are a load-time failure, not a plot-time one** — every `schemas.py`
-  validator rejects nulls in the numeric columns it range-checks, so a malformed
-  file fails at load with the offending column named. Plot-time intake stays
+- **Nulls are a load-time failure, not a plot-time one** — every load
+  contract in `schemas.py` rejects nulls in the numeric columns it range-checks,
+  so a malformed file fails at load with the offending column named. Plot-time intake stays
   lenient and filters nulls with a warning (`prepare_pvalue_data`,
   `prepare_eqtl_for_plotting`), because a frame reaching the plotter may have
   been assembled by the caller rather than loaded from a file.
@@ -72,7 +75,7 @@ visualization concepts the library renders. Settled decisions live in
 ## Deepenings from the design grill
 
 Approved in a design grill and recorded in ADR-0004. The composition module, the
-`CoordinateLifter` port, the capability protocols and the validation
+`CoordinateLifter` port, the capability protocol and the validation
 engine/spec split have all shipped.
 
 - **Composition module** (`backends/composition.py`, ADR-0004) — pure functions
@@ -80,15 +83,14 @@ engine/spec split have all shipped.
   - **`LegendEntry`** — backend-neutral legend spec (`label`, `color`, `marker`,
     `edgecolor`); drained through a single neutral `add_legend(entries)` primitive.
     Retires the five semantic legend methods.
-  - **`SecondaryAxis` handle** — opaque per-backend return of `create_twin_axis`;
-    all `*_secondary` primitives take it, letting one
-    `render_recombination_overlay` replace the 61-line-×3 duplication.
-  - **Capability protocols** — `SupportsSNPLabels`, `SupportsSecondaryAxis`
-    (joining `SupportsRegionHighlight`) as the single capability-negotiation
-    mechanism; `supports_hover` stays a boolean (rendering-quality flag).
+  - **Secondary-axis handle** — opaque per-backend return of `create_twin_axis`.
+    `line` and `fill_between` accept it in place of a panel, so one
+    `render_recombination_overlay` serves every backend.
+  - **Capability protocol** — `SupportsSNPLabels` is the one optional capability,
+    checked with `isinstance`. Everything else is a required method.
 - **`CoordinateLifter` port** (`_liftover.py`) — liftover seam matching
   pyliftover's `convert_coordinate`, so `LiftOver` needs no adapter, plus an
-  in-memory test adapter; pure `liftover_positions` and `liftover_region`.
+  in-memory test adapter; pure `liftover_region` and `lift_window`.
   Plus pure `ensure_recomb_header` for header detection.
 - **Validation engine/spec split** (done) — `validation.py` is the engine and
   knows no family; `schemas.py` is the one table of per-family specs at both

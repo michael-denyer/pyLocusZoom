@@ -96,6 +96,7 @@ class TestModel:
             ("point_edge_width", -0.1),
             ("y_headroom", -0.1),
             ("manhattan_qq_width_ratio", 0),
+            ("line_width", float("inf")),
             ("point_size", float("inf")),
             ("point_edge_width", float("inf")),
             ("y_headroom", float("inf")),

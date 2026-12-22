@@ -152,6 +152,7 @@ def get_eqtl_genes(df: pd.DataFrame, gene_col: str = "gene") -> List[str]:
 
 def _overlap_coordinates(
     df: pd.DataFrame,
+    name: str,
     pos_col: str,
     p_col: str,
     chrom_col: str,
@@ -161,7 +162,7 @@ def _overlap_coordinates(
     check(
         df,
         ColumnSpec(
-            name="eQTL DataFrame",
+            name=name,
             columns=(
                 Column(pos_col),
                 Column(p_col, "numeric"),
@@ -178,17 +179,19 @@ def _overlap_coordinates(
     )
     if chrom_col in df.columns:
         if df[chrom_col].isna().any():
-            raise EQTLValidationError("Chromosome coordinates must not be null")
+            raise EQTLValidationError(
+                f"{name}: chromosome coordinates must not be null"
+            )
         chromosomes = normalize_chrom_series(df[chrom_col])
         if common_chrom is not None and not chromosomes.eq(common_chrom).all():
             raise EQTLValidationError(
-                "Input chromosome coordinates disagree with common_chrom"
+                f"{name}: chromosome coordinates disagree with common_chrom"
             )
     elif common_chrom is not None:
         chromosomes = common_chrom
     else:
         raise EQTLValidationError(
-            f"Missing chromosome column {chrom_col!r}. For inputs already scoped "
+            f"{name}: missing chromosome column {chrom_col!r}. For inputs already scoped "
             "to the same chromosome, supply common_chrom explicitly."
         )
     return pd.DataFrame({"chr": chromosomes, "pos": positions, "p_value": data[p_col]})
@@ -240,10 +243,10 @@ def calculate_colocalization_overlap(
     )
     chromosome = normalize_chrom(common_chrom) if common_chrom is not None else None
     gwas = _overlap_coordinates(
-        gwas_df, gwas_pos_col, gwas_p_col, gwas_chrom_col, chromosome
+        gwas_df, "GWAS DataFrame", gwas_pos_col, gwas_p_col, gwas_chrom_col, chromosome
     )
     eqtl = _overlap_coordinates(
-        eqtl_df, eqtl_pos_col, eqtl_p_col, eqtl_chrom_col, chromosome
+        eqtl_df, "eQTL DataFrame", eqtl_pos_col, eqtl_p_col, eqtl_chrom_col, chromosome
     )
     overlap = gwas[gwas["p_value"] < p_threshold].merge(
         eqtl[eqtl["p_value"] < p_threshold],
