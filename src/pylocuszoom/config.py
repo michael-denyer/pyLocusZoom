@@ -37,6 +37,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    FiniteFloat,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -177,7 +178,7 @@ class DisplayConfig(_Config):
     auto_genes: Optional[bool] = Field(
         default=None, description="Fetch the gene track; None inherits the plotter"
     )
-    figsize: Tuple[float, float] = Field(
+    figsize: Tuple[FiniteFloat, FiniteFloat] = Field(
         default=(12.0, 8.0), description="Figure size (width, height)"
     )
 
@@ -364,7 +365,10 @@ class LDHeatmapInput(_Config):
         ..., description="SNP IDs in matrix row order"
     )
     height: float = Field(
-        default=0.25, gt=0, description="Height as a fraction of the association panel"
+        default=0.25,
+        gt=0,
+        allow_inf_nan=False,
+        description="Height as a fraction of the association panel",
     )
     metric: LDMetric = Field(default="r2", description="LD metric label")
 
@@ -671,7 +675,10 @@ class GenomeWideStyle(_Config):
         default="--", description="Threshold line and QQ diagonal style"
     )
     line_width: float = Field(
-        default=1.0, gt=0, description="Threshold line and QQ diagonal width"
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Threshold line and QQ diagonal width",
     )
     title_fontweight: Literal["bold", "normal"] = Field(
         default="bold", description="Figure and panel title weight"
@@ -758,7 +765,9 @@ class ColocConfig(_Config):
     h4_posterior: Optional[float] = Field(
         default=None, ge=0, le=1, description="COLOC H4 PP"
     )
-    figsize: Tuple[float, float] = Field(default=(8.0, 8.0), description="Figure size")
+    figsize: Tuple[FiniteFloat, FiniteFloat] = Field(
+        default=(8.0, 8.0), description="Figure size"
+    )
 
     @model_validator(mode="after")
     def validate_effect_coloring(self) -> "ColocConfig":

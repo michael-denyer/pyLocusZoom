@@ -284,6 +284,41 @@ class TestCalculateColocalizationOverlap:
         with pytest.raises(EQTLValidationError, match="p_threshold"):
             calculate_colocalization_overlap(frame, frame, p_threshold=threshold)
 
+    @pytest.mark.parametrize("faulty", ["GWAS", "eQTL"])
+    @pytest.mark.parametrize(
+        "fault",
+        [
+            lambda df: df.drop(columns="pos"),
+            lambda df: df.assign(p_value="text"),
+            lambda df: df.assign(chr=None),
+            lambda df: df.drop(columns="chr"),
+            lambda df: df.assign(pos=1.5),
+            lambda df: df.assign(p_value=2.0),
+        ],
+        ids=[
+            "no-position",
+            "text-p-value",
+            "null-chromosome",
+            "no-chromosome",
+            "fractional-position",
+            "p-value-above-one",
+        ],
+    )
+    def test_overlap_error_names_the_faulty_frame(self, faulty, fault):
+        frame = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [1e-8]})
+        frames = {"GWAS": frame, "eQTL": frame, faulty: fault(frame)}
+        with pytest.raises(EQTLValidationError, match=f"^{faulty} DataFrame"):
+            calculate_colocalization_overlap(frames["GWAS"], frames["eQTL"])
+
+    @pytest.mark.parametrize("faulty", ["GWAS", "eQTL"])
+    def test_overlap_names_the_frame_that_contradicts_common_chrom(self, faulty):
+        frame = pd.DataFrame({"chr": [1], "pos": [100], "p_value": [1e-8]})
+        frames = {"GWAS": frame, "eQTL": frame, faulty: frame.assign(chr=2)}
+        with pytest.raises(EQTLValidationError, match=f"^{faulty} DataFrame"):
+            calculate_colocalization_overlap(
+                frames["GWAS"], frames["eQTL"], common_chrom=1
+            )
+
 
 class TestPrepareEqtlForPlotting:
     """Tests for prepare_eqtl_for_plotting function."""

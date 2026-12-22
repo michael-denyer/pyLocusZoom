@@ -10,7 +10,7 @@ Tests cover:
 import pandas as pd
 import pytest
 
-from pylocuszoom import DisplayConfig, LDConfig, LDHeatmapInput
+from pylocuszoom import ColocConfig, DisplayConfig, LDConfig, LDHeatmapInput
 from pylocuszoom.exceptions import ValidationError
 from pylocuszoom.plotter import LocusZoomPlotter
 from pylocuszoom.species import SPECIES
@@ -790,6 +790,12 @@ class TestPanelInputs:
         with pytest.raises(ValidationError, match="metric"):
             LDHeatmapInput(matrix=pd.DataFrame([[1.0]]), snp_ids=["a"], metric="R2")
 
+    def test_rejects_an_infinite_ld_heatmap_height(self):
+        with pytest.raises(ValidationError, match="LDHeatmapInput: height"):
+            LDHeatmapInput(
+                matrix=pd.DataFrame([[1.0]]), snp_ids=["a"], height=float("inf")
+            )
+
     @pytest.mark.parametrize(
         ("model", "field", "value"),
         [
@@ -845,6 +851,16 @@ class TestPanelInputs:
 
         with pytest.raises(ValidationError, match="genes_df"):
             PanelInputs(genes_df=[1, 2, 3])
+
+
+@pytest.mark.parametrize("config", [DisplayConfig, ColocConfig])
+@pytest.mark.parametrize("side", [float("inf"), float("nan")])
+@pytest.mark.parametrize("position", [0, 1])
+def test_rejects_a_figsize_that_is_not_finite(config, side, position):
+    figsize = [8.0, 8.0]
+    figsize[position] = side
+    with pytest.raises(ValidationError, match=f"{config.__name__}: figsize"):
+        config(figsize=tuple(figsize))
 
 
 class TestUnknownFields:
