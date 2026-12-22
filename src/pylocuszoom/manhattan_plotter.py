@@ -7,12 +7,12 @@ Provides genome-wide visualization of GWAS results including:
 - Stacked multi-GWAS comparisons
 """
 
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
 from ._data import validate_threshold
-from ._figure import FigurePlan, render_figure
+from ._figure import FigurePlan, Panel, render_figure
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
     UNSET,
@@ -31,9 +31,75 @@ from .panels.manhattan import (
 )
 from .panels.qq import QQPanelSpec, qq_title
 from .qq import prepare_qq_data
-from .schemas import Canonical
 from .species import Species, resolve_species
 from .utils import DataFrameLike, to_pandas
+
+
+def _with_qq(
+    manhattan: ManhattanPanelSpec,
+    *,
+    lambda_gc: Optional[float],
+    show_confidence_band: bool,
+    show_lambda: bool,
+    title_fontsize: int,
+    label_fontsize: int,
+    show_x_label: bool,
+) -> Sequence[Panel]:
+    """Pair a Manhattan panel with the QQ panel of the same p-values.
+
+    Args:
+        manhattan: The Manhattan panel; the QQ panel takes its frame, weights
+            and style.
+        lambda_gc: Inflation factor to show, or None to compute it.
+        show_confidence_band: Whether to shade the 95% band.
+        show_lambda: Whether to title the QQ panel with the inflation factor.
+        title_fontsize: QQ panel title size.
+        label_fontsize: QQ axis label size.
+        show_x_label: Whether the QQ panel names its x axis.
+
+    Returns:
+        The Manhattan and QQ panels, sharing one upper y-limit.
+    """
+    prepared, style = manhattan.prepared, manhattan.style
+    qq = prepare_qq_data(prepared.frame, weight_col=prepared.weight_col)
+    qq_panel = QQPanelSpec(
+        qq_df=qq.frame,
+        show_confidence_band=show_confidence_band,
+        title=qq_title(
+            qq.lambda_gc if lambda_gc is None else lambda_gc,
+            show_lambda=show_lambda,
+            compact=True,
+        ),
+        title_fontsize=title_fontsize,
+        label_fontsize=label_fontsize,
+        x_label=QQPanelSpec.x_label if show_x_label else None,
+        style=style,
+    )
+    return share_y_max([manhattan, qq_panel], style.y_headroom)
+
+
+def _side_by_side_plan(
+    panels: Sequence[Panel],
+    *,
+    figsize: Tuple[float, float],
+    title: Optional[str],
+    footer: Optional[str],
+    style: GenomeWideStyle,
+    hspace: Optional[float] = FigurePlan.hspace,
+) -> FigurePlan:
+    """Lay out Manhattan and QQ panels in two columns, one row per dataset."""
+    return FigurePlan(
+        panels=panels,
+        figsize=figsize,
+        n_cols=2,
+        width_ratios=[style.manhattan_qq_width_ratio, 1],
+        suptitle=title,
+        title_fontsize=style.title_fontsize,
+        title_fontweight=style.title_fontweight,
+        footer=footer,
+        top=0.90 if title else 0.95,
+        hspace=hspace,
+    )
 
 
 class ManhattanPlotter:
@@ -165,12 +231,12 @@ class ManhattanPlotter:
         self,
         df: pd.DataFrame,
         category_col: str,
-        p_col: str = Canonical.P,
-        category_order: Optional[List[str]] = None,
-        significance_threshold: Optional[float] = None,
-        figsize: Tuple[float, float] = (12, 5),
-        title: Optional[str] = None,
-        style: GenomeWideStyle = GenomeWideStyle(),
+        p_col: str,
+        category_order: Optional[List[str]],
+        significance_threshold: Optional[float],
+        figsize: Tuple[float, float],
+        title: Optional[str],
+        style: GenomeWideStyle,
     ) -> Any:
         """Create a categorical Manhattan plot (PheWAS-style).
 
@@ -378,39 +444,26 @@ class ManhattanPlotter:
         manhattan = prepare_genomewide_frames(
             [df], config, species=self.species, style=style
         )[0]
-        qq = prepare_qq_data(manhattan.frame, weight_col=manhattan.weight_col)
-        panels = [
-            ManhattanPanelSpec(
-                manhattan,
-                significance_threshold=significance_threshold,
-                suggestive_threshold=suggestive_threshold,
-                x_label="Chromosome",
-                style=style,
-            ),
-            QQPanelSpec(
-                qq_df=qq.frame,
-                show_confidence_band=show_confidence_band,
-                title=qq_title(
-                    qq.lambda_gc if lambda_gc is None else lambda_gc,
-                    show_lambda=show_lambda,
-                    compact=True,
-                ),
-                title_fontsize=12,
-                style=style,
-            ),
-        ]
+        spec = ManhattanPanelSpec(
+            manhattan,
+            significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
+            x_label="Chromosome",
+            style=style,
+        )
+        panels = _with_qq(
+            spec,
+            lambda_gc=lambda_gc,
+            show_confidence_band=show_confidence_band,
+            show_lambda=show_lambda,
+            title_fontsize=12,
+            label_fontsize=12,
+            show_x_label=True,
+        )
         return render_figure(
             self._backend,
-            FigurePlan(
-                panels=share_y_max(panels, style.y_headroom),
-                figsize=figsize,
-                n_cols=2,
-                width_ratios=[style.manhattan_qq_width_ratio, 1],
-                suptitle=title,
-                title_fontsize=style.title_fontsize,
-                title_fontweight=style.title_fontweight,
-                footer=footer,
-                top=0.90 if title else 0.95,
+            _side_by_side_plan(
+                panels, figsize=figsize, title=title, footer=footer, style=style
             ),
         )
 
@@ -476,30 +529,25 @@ class ManhattanPlotter:
             panel_labels=panel_labels,
             style=style,
         )
-        panels = []
-        for index, (spec, prepared) in enumerate(zip(specs, manhattans)):
-            qq = prepare_qq_data(prepared.frame, weight_col=prepared.weight_col)
-            qq_spec = QQPanelSpec(
-                qq_df=qq.frame,
+        panels: List[Panel] = []
+        for index, spec in enumerate(specs):
+            panels += _with_qq(
+                spec,
+                lambda_gc=None,
                 show_confidence_band=show_confidence_band,
-                title=qq_title(qq.lambda_gc, show_lambda=show_lambda, compact=True),
+                show_lambda=show_lambda,
                 title_fontsize=10,
                 label_fontsize=10,
-                x_label="Expected $-\\log_{10}(p)$" if index == n_gwas - 1 else None,
-                style=style,
+                show_x_label=index == n_gwas - 1,
             )
-            panels.extend(share_y_max([spec, qq_spec], style.y_headroom))
         return render_figure(
             self._backend,
-            FigurePlan(
-                panels=panels,
+            _side_by_side_plan(
+                panels,
                 figsize=figsize,
-                n_cols=2,
-                width_ratios=[style.manhattan_qq_width_ratio, 1],
-                suptitle=title,
-                title_fontsize=style.title_fontsize,
-                title_fontweight=style.title_fontweight,
-                top=0.90 if title else 0.95,
+                title=title,
+                footer=None,
+                style=style,
                 hspace=None if specs[0].title is not None else 0.15,
             ),
         )
