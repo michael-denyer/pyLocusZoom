@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The liftover of a recombination map is a separate internal function with its own tests, including inversions, strand flips and positions that do not lift. `get_recombination_rate_for_region` returns the same rates as before.
+
+## [5.6.2] - 2026-12-22
+
 ### Added
 
 - A `ty` 1.4.0 hook type-checks `src/` with warnings as errors, so the `pre-commit` CI job holds it at zero diagnostics. `[tool.ty]` in `pyproject.toml` pins Python 3.11 and limits the check to `src/`; `tests/` stays out because many tests pass wrong types on purpose.
@@ -14,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Annotations now say what the code accepts: `PlotBackend.set_xticks`, `set_yticks` and `add_heatmap` take any sequence of positions, the eQTL, fine-mapping and recombination region functions take a chromosome name as well as a number, `load_recombination_map` takes a `Path` directory, and `get_phewas_category_palette` keys the palette by whatever category values it is given. No runtime behaviour changes.
-- The liftover of a recombination map is a separate internal function with its own tests, including inversions, strand flips and positions that do not lift. `get_recombination_rate_for_region` returns the same rates as before.
 
 ### Fixed
 
