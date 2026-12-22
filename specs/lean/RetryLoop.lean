@@ -19,9 +19,9 @@ Modelling choices
 * `retry_delay` is a Python float. The guard `if retry_delay < 0` reads only its sign,
   so the model passes it as an `Int` and uses nothing else about it.
 * `runLoop` is the loop alone, from `delay = retry_delay` on, without the guard. Its theorems hold
-  for every `max_retries`, so the reported attempt count is shown to be right
-  independently of the guard. `_with_retries` is the guard followed by
-  `runLoop`.
+  for every `max_retries`. `_with_retries` is the guard followed by `runLoop`. The
+  callers report `max_retries` as the attempt count, which is right only because the
+  guard rejects `max_retries < 1`.
 * `attempt_number` is an `Int` (Python int, unbounded, compared with
   `max_retries`).
 * `delay` is a Python float that starts at `retry_delay` and is doubled. The
@@ -110,11 +110,6 @@ def init : State := { attempt_number := 1, delay := 1, sleeps := [], calls := 0 
 def runLoop (max_retries : Int) (env : List Outcome) : Exit × State :=
   loop max_retries init env
 
-/-- `e.attempts = attempt_number`, read off the state in which the loop
-raised. This is the count the callers format (`request_json` and
-`_http.py::stream_file`). -/
-def attempts (s : State) : Int := s.attempt_number
-
 /-- `_with_retries` in `_http.py`. The guard raises `ValueError` before the first
 attempt when `max_retries < 1` or `retry_delay < 0`; otherwise the loop runs. -/
 def _with_retries (max_retries retry_delay : Int) (env : List Outcome) : Exit × State :=
@@ -128,7 +123,8 @@ inductive JsonExit where
   /-- `if not _retryable(e)`: an error not worth retrying; the message is the error's own
   and has no attempt count. -/
   | fatalBranch (call : Nat) (e : Err)
-  /-- Otherwise the message says "failed after {reported} attempts". -/
+  /-- Otherwise the message says "failed after {reported} attempts", where `reported` is
+  `max_retries`. `_http.py::stream_file` words its message the same way. -/
   | countBranch (reported : Int) (call : Nat)
   /-- The guard's `ValueError`, which `except requests.RequestException`
   does not catch. -/
@@ -137,17 +133,17 @@ inductive JsonExit where
 deriving Repr, DecidableEq
 
 /-- What the `except` arm of `request_json` does with the way `_with_retries`
-ended. `reported` is `e.attempts`. -/
-def classify : Exit × State → JsonExit × State
+ended. -/
+def classify (max_retries : Int) : Exit × State → JsonExit × State
   | (.returned k, s) => (.json k, s)
   | (.raised k e, s) =>
-    if _retryable e then (.countBranch (attempts s) k, s) else (.fatalBranch k e, s)
+    if _retryable e then (.countBranch max_retries k, s) else (.fatalBranch k e, s)
   | (.rejected, s) => (.rejected, s)
   | (.starved, s) => (.starved, s)
 
 /-- `request_json` in `_http.py`, up to its exception split. -/
 def request_json (max_retries retry_delay : Int) (env : List Outcome) : JsonExit × State :=
-  classify (_with_retries max_retries retry_delay env)
+  classify max_retries (_with_retries max_retries retry_delay env)
 
 /-! ## Specification -/
 
@@ -263,10 +259,6 @@ def badMessages (lo hi : Int) (n : Nat) : List (Int × Int × List Outcome × Js
 #guard (request_json 3 1 [.error (.http (some 404))]).1 = .fatalBranch 1 (.http (some 404))
 #guard (request_json 3 1 [.error .connection, .error (.http (some 404))]).1
   = .fatalBranch 2 (.http (some 404))
-
--- The count comes from the loop, not from `max_retries`: even the unguarded
--- loop with `max_retries = 0` records the one attempt it made.
-#guard attempts (runLoop 0 [.error .connection]).2 = 1
 
 -- Three attempts sleep 1 + 2 = 3 units, and nothing after the third.
 #guard (runLoop 3 [.error .connection, .error .connection, .error .connection]).2.sleeps = [1, 2]
@@ -583,23 +575,6 @@ theorem returned_is_last (m : Int) (env : List Outcome) (k : Nat)
     exact mid_getElem pre _ rest
   · rw [h] at hk; simp at hk
 
-/-- (e) The count stored in `e.attempts` is the number of `attempt()` calls made, for
-every `max_retries`, accepted by the guard or not. No hypotheses beyond the
-raise itself. -/
-theorem attempts_eq_calls (m : Int) (env : List Outcome) (k : Nat) (e : Err)
-    (hk : (runLoop m env).1 = .raised k e) :
-    attempts (runLoop m env).2 = (k : Int) ∧ (runLoop m env).2.calls = k := by
-  rcases with_retries_cases m env with
-    ⟨h, _, _⟩ | ⟨pre, o, rest, _, _, _, ⟨_, h⟩ | ⟨e', _, _, h⟩⟩
-  · rw [h] at hk; simp at hk
-  · rw [h] at hk; simp at hk
-  · rw [h] at hk
-    simp only [Exit.raised.injEq] at hk
-    obtain ⟨hk1, _⟩ := hk
-    subst hk1
-    rw [h]
-    simp [attempts, fin]
-
 /-- The loop never ends in `rejected`; only the guard does. -/
 theorem runLoop_not_rejected (m : Int) (env : List Outcome) :
     (runLoop m env).1 ≠ .rejected := by
@@ -639,9 +614,22 @@ the bound is `max_retries` itself. Hypothesis: `1 ≤ max_retries`. -/
 theorem bound_accepted (m : Int) (hm : 1 ≤ m) : (bound m : Int) = m := by
   unfold bound; split <;> omega
 
+/-- (e) A retryable error leaves an accepted run only on attempt `max_retries`, so
+`max_retries` is the number of `attempt()` calls made. Hypotheses: `hm`
+(`1 ≤ max_retries`), `hk` (the raise) and `hret` (the error is retryable). -/
+theorem retryable_raise_exhausts (m : Int) (env : List Outcome) (k : Nat) (e : Err)
+    (hm : 1 ≤ m) (hk : (runLoop m env).1 = .raised k e) (hret : _retryable e = true) :
+    m = (k : Int) ∧ (runLoop m env).2.calls = k := by
+  obtain ⟨hcalls, _, hd, _⟩ := raised_is_last m env k e hk
+  rcases hd with hd | hd
+  · rw [hret] at hd; cases hd
+  · have := bound_accepted m hm
+    exact ⟨by omega, hcalls⟩
+
 /-- (e) Every count message is accurate, for every `max_retries`, every
 `retry_delay` and every outcome list: the reported count is the index of the
-last call, which is the number of `attempt()` calls made. No hypotheses. -/
+last call, which is the number of `attempt()` calls made. No hypotheses: a
+rejected input has no count message. -/
 theorem message_accurate (m d : Int) (env : List Outcome) (reported : Int) (call : Nat)
     (h : (request_json m d env).1 = .countBranch reported call) :
     reported = (call : Int) ∧ (request_json m d env).2.calls = call := by
@@ -658,50 +646,16 @@ theorem message_accurate (m d : Int) (env : List Outcome) (reported : Int) (call
       | rejected => simp [classify] at h
       | starved => simp [classify] at h
       | raised k e =>
-        have hacc := attempts_eq_calls m env k e (by rw [hr])
-        rw [hr] at hacc
         simp only [classify] at h ⊢
         split at h
         next hret =>
+          have hacc := retryable_raise_exhausts m env k e (by omega) (by rw [hr]) hret
+          rw [hr] at hacc
           simp only [JsonExit.countBranch.injEq] at h
           obtain ⟨h1, h2⟩ := h
           subst h1 h2
           simp only [hret, ite_true]
           exact hacc
-        next => simp at h
-
-/-- (e) Under the guard a count message reports `max_retries`: the retries
-were exhausted, so the wording for a connection failure is what it was before
-the count was derived from the loop. No hypotheses: a rejected input has no
-count message. -/
-theorem count_is_max_retries (m d : Int) (env : List Outcome) (reported : Int) (call : Nat)
-    (h : (request_json m d env).1 = .countBranch reported call) :
-    reported = m := by
-  obtain ⟨hrep, _⟩ := message_accurate m d env reported call h
-  unfold request_json _with_retries at h
-  by_cases hg : m < 1 ∨ d < 0
-  · rw [if_pos hg] at h
-    simp [classify] at h
-  · rw [if_neg hg] at h
-    cases hr : runLoop m env with
-    | mk x s =>
-      rw [hr] at h
-      cases x with
-      | returned k => simp [classify] at h
-      | rejected => simp [classify] at h
-      | starved => simp [classify] at h
-      | raised k e =>
-        simp only [classify] at h
-        split at h
-        next hret =>
-          simp only [JsonExit.countBranch.injEq] at h
-          obtain ⟨_, h2⟩ := h
-          subst h2
-          obtain ⟨_, _, hd, _⟩ := raised_is_last m env k e (by rw [hr])
-          rcases hd with hd | hd
-          · rw [hret] at hd; cases hd
-          · have := bound_accepted m (by omega)
-            omega
         next => simp at h
 
 /-- (e) An `HTTPError` (429 or 503) that exhausts the retries reports the
@@ -721,13 +675,9 @@ theorem http_exhaustion_reports_count (m d : Int) (hm : 1 ≤ m) (hd : 0 ≤ d)
   have hmem : Outcome.error e ∈ env := List.mem_of_getElem? hget
   obtain ⟨status, heq, hret⟩ := hhttp _ hmem
   cases heq
-  have hb := bound_accepted m hm
-  have hpos := bound_pos m
   unfold request_json
   rw [accepted_runs_loop m d env hm hd, h]
-  simp only [classify, hret, ite_true, attempts, fin]
-  congr 1
-  omega
+  simp only [classify, hret, ite_true]
 
 /-- (e) An error that is not worth retrying keeps its own message, with no
 attempt count, on whichever attempt it arrives. Hypotheses: the input is

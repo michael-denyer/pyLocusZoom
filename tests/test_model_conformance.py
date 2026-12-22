@@ -184,8 +184,8 @@ def _retry_loop(max_retries, retry_delay, errors):
             )
         except ValueError:
             ended = "rejected"
-        except requests.RequestException as error:
-            ended = ("raised", error.attempts)
+        except requests.RequestException:
+            ended = "raised"
     return ended, len(calls), [call.args[0] for call in sleep.call_args_list]
 
 
@@ -463,7 +463,7 @@ VECTORS = [
         "(runLoop 3 [.error .connection, .error .connection, .error .connection])"
         ".2.sleeps = [1, 2]",
         lambda: _retry_loop(3, 1, [CONNECTION] * 3),
-        (("raised", 3), 3, [1, 2]),
+        ("raised", 3, [1, 2]),
     ),
 ]
 
