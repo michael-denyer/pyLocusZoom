@@ -8,7 +8,7 @@ import colorcet as cc
 import numpy as np
 import pandas as pd
 
-from ._data import absolute_positions, prepare_pvalue_data
+from ._data import absolute_positions, neglog10, prepare_pvalue_data
 from ._plotter_utils import CHROMOSOME_GAP
 from .config import GenomeWideConfig, GenomeWideStyle
 from .exceptions import ValidationError
@@ -19,7 +19,7 @@ from .schemas import (
     qq_weight_spec,
 )
 from .species import Species, resolve_species
-from .utils import _unused_column_name, normalize_chrom, normalize_chrom_series
+from .utils import normalize_chrom, normalize_chrom_series
 from .validation import check, resolve_column
 
 # The projected frame's name for the caller's GenomeWideConfig.weight_col.
@@ -330,15 +330,12 @@ def prepare_genomewide_frames(
             if col is not None
         )
     )
-    # A frame may name one of its own columns "neglog10p", so the transformed
-    # column takes a name none of them has until the projection.
-    neglog_col = _unused_column_name(pd.Index(named), "neglog10p")
     plottable = [
         prepare_pvalue_data(
             df[named],
             config.p_col,
             "genome-wide",
-            out_col=neglog_col,
+            out_col=None,
             on_empty=ALL_PVALUES_INVALID.format(p_col=config.p_col),
         )
         for df in dfs
@@ -361,7 +358,7 @@ def prepare_genomewide_frames(
             roles[Canonical.RS] = frame[rs_col]
         if config.weight_col is not None:
             roles[QQ_WEIGHT_COL] = frame[config.weight_col]
-        roles["neglog10p"] = frame[neglog_col]
+        roles["neglog10p"] = neglog10(frame[config.p_col])
         filtered.append(pd.DataFrame(roles))
     layout = GenomeLayout.from_frames(
         filtered,
