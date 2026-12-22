@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The config models no longer repeat their docstrings as pydantic field descriptions. The fields, defaults and limits are the same. The JSON schema of a model has no `description` for its fields.
+
 ### Fixed
 
 - `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. A matplotlib plot that used the value then failed when saved as PNG or PDF, with an error that did not name the field. Plotly and bokeh wrote the figure.
