@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from numbers import Real
 from types import MappingProxyType
-from typing import List, Literal, Mapping, Optional, Type
+from typing import List, Literal, Mapping, Optional, Type, cast
 
 import numpy as np
 import pandas as pd
@@ -225,6 +225,13 @@ def parse_pvalues(values: pd.Series, *, allow_zero: bool) -> ParsedPValues:
     )
 
 
+def neglog10(pvalues: pd.Series) -> pd.Series:
+    """Return ``-log10(p)``, clipping p at the plotting floor."""
+    clipped = pvalues.astype("float64").clip(lower=P_VALUE_FLOOR)
+    # numpy's stubs say a ufunc on a Series returns an array; it returns a Series.
+    return -cast(pd.Series, np.log10(clipped))
+
+
 def prepare_pvalue_data(
     df: pd.DataFrame,
     p_col: str,
@@ -277,9 +284,7 @@ def prepare_pvalue_data(
     if clipped:
         logger.debug("Clipping {} p-values below {}", clipped, P_VALUE_FLOOR)
     if out_col is not None:
-        result[out_col] = -np.log10(
-            valid_values.astype("float64").clip(lower=P_VALUE_FLOOR)
-        )
+        result[out_col] = neglog10(valid_values)
     if len(result) < len(df):
         logger.debug(
             "P-value filtering removed {} of {} rows", len(df) - len(result), len(df)
