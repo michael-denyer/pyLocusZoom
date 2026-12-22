@@ -681,7 +681,10 @@ class GenomeWideStyle(_Config):
         default=0.1, ge=0, description="Manhattan space above the top point or line"
     )
     manhattan_qq_width_ratio: float = Field(
-        default=2.5, gt=0, description="Manhattan panel width over QQ panel width"
+        default=2.5,
+        gt=0,
+        allow_inf_nan=False,
+        description="Manhattan panel width over QQ panel width",
     )
     show_threshold_legend: bool = Field(
         default=True, description="Key to the threshold lines on Manhattan panels"

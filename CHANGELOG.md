@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `LiftoverConfig(chain_path=...)` accepts any path-like object. An unhashable one raised `TypeError` from the chain cache.
+- `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and the plot then failed with an error about `width_ratios`.
 
 ## [5.6.1] - 2026-12-17
 
