@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.7.1] - 2026-12-22
+
 ### Changed
 
 - The config models no longer repeat their docstrings as pydantic field descriptions. The fields, defaults and limits are the same. The JSON schema of a model has no `description` for its fields.
