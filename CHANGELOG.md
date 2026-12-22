@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted, and matplotlib then failed with an error that did not name the field.
+- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. Every matplotlib plot that used the value then failed with an error that did not name the field, and plotly and bokeh wrote the figure.
 - `calculate_colocalization_overlap` raises `EQTLValidationError` when a frame has two chromosome columns of the same name, as it does for position and p-value columns. It raised a plain `ValueError` from pandas.
 
 ## [5.7.0] - 2026-12-22
@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Lifting a recombination map that has a header and no rows no longer emits a pandas deprecation warning.
 - The error for a recombination map with no lifted position names the chromosome `chr1` when it is given as `chr1`. It said `chrchr1`.
-- `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and the plot then failed with an error about `width_ratios`.
+- `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and a Manhattan-QQ plot then failed with an error about `width_ratios`.
 - The `footer` of `plot_manhattan_qq` no longer overlaps tall x labels on matplotlib or plotly, such as rotated chromosome labels in a large font. Both backends now raise the panels until the labels clear it. matplotlib raises `ValidationError` for a figure too short to hold both. At the default size and style the figure does not change.
 
 ## [5.6.2] - 2026-12-22
