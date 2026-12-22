@@ -9,9 +9,9 @@ Provides genome-wide visualization of GWAS results including:
 
 from typing import Any, List, Optional, Sequence, Tuple
 
+import numpy as np
 import pandas as pd
 
-from ._data import validate_threshold
 from ._figure import FigurePlan, Panel, render_figure
 from ._plotter_utils import (
     DEFAULT_GENOMEWIDE_THRESHOLD,
@@ -102,6 +102,25 @@ def _side_by_side_plan(
     )
 
 
+def _lambda_per_panel(
+    lambda_gc: Optional[Sequence[Optional[float]]], n_panels: int
+) -> Sequence[Optional[float]]:
+    """Return one inflation factor per panel, None where it is to be computed.
+
+    Raises:
+        ValidationError: If ``lambda_gc`` does not hold one value per frame. A
+            bare number would label every study with the same factor.
+    """
+    if lambda_gc is None:
+        return [None] * n_panels
+    if np.asarray(lambda_gc, dtype=object).shape != (n_panels,):
+        raise ValidationError(
+            "lambda_gc must be a sequence with one value per GWAS DataFrame "
+            f"({n_panels}), got {lambda_gc!r}"
+        )
+    return lambda_gc
+
+
 class ManhattanPlotter:
     """Manhattan and QQ plot generator for genome-wide visualizations.
 
@@ -155,6 +174,8 @@ class ManhattanPlotter:
         significance_threshold: ThresholdArg = UNSET,
         figsize: Tuple[float, float] = (12, 5),
         title: Optional[str] = None,
+        suggestive_threshold: Optional[float] = None,
+        footer: Optional[str] = None,
         style: GenomeWideStyle = GenomeWideStyle(),
     ) -> Any:
         """Create a Manhattan plot.
@@ -175,6 +196,9 @@ class ManhattanPlotter:
                 ``genomewide_threshold``; pass None to draw no line.
             figsize: Figure size as (width, height).
             title: Plot title. Defaults to "Manhattan Plot".
+            suggestive_threshold: P-value for a second, suggestive line, such
+                as 1e-5. None draws none.
+            footer: One small italic line under the panel, or None for none.
             style: Palette, points, fonts and chromosome axis.
 
         Returns:
@@ -199,6 +223,9 @@ class ManhattanPlotter:
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
+        suggestive_threshold = resolve_threshold(
+            suggestive_threshold, None, parameter="suggestive_threshold"
+        )
 
         # Categorical Manhattan plot
         if category_col is not None:
@@ -208,8 +235,10 @@ class ManhattanPlotter:
                 p_col=config.p_col,
                 category_order=category_order,
                 significance_threshold=significance_threshold,
+                suggestive_threshold=suggestive_threshold,
                 figsize=figsize,
                 title=title,
+                footer=footer,
                 style=style,
             )
 
@@ -221,11 +250,14 @@ class ManhattanPlotter:
         panel = ManhattanPanelSpec(
             prepared,
             significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
             x_label="Chromosome",
             title=title or "Manhattan Plot",
             style=style,
         )
-        return render_figure(self._backend, FigurePlan(panels=[panel], figsize=figsize))
+        return render_figure(
+            self._backend, FigurePlan(panels=[panel], figsize=figsize, footer=footer)
+        )
 
     def _plot_manhattan_categorical(
         self,
@@ -234,8 +266,10 @@ class ManhattanPlotter:
         p_col: str,
         category_order: Optional[List[str]],
         significance_threshold: Optional[float],
+        suggestive_threshold: Optional[float],
         figsize: Tuple[float, float],
         title: Optional[str],
+        footer: Optional[str],
         style: GenomeWideStyle,
     ) -> Any:
         """Create a categorical Manhattan plot (PheWAS-style).
@@ -253,6 +287,7 @@ class ManhattanPlotter:
         panel = ManhattanPanelSpec(
             prepared,
             significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
             point_size=MANHATTAN_CATEGORICAL_POINT_SIZE,
             tick_fontsize=10,
             tick_rotation=45,
@@ -261,7 +296,9 @@ class ManhattanPlotter:
             title=title or "Categorical Manhattan Plot",
             style=style,
         )
-        return render_figure(self._backend, FigurePlan(panels=[panel], figsize=figsize))
+        return render_figure(
+            self._backend, FigurePlan(panels=[panel], figsize=figsize, footer=footer)
+        )
 
     def plot_qq(
         self,
@@ -317,6 +354,8 @@ class ManhattanPlotter:
         panel_labels: Optional[List[str]] = None,
         figsize: Tuple[float, float] = (12, 8),
         title: Optional[str] = None,
+        suggestive_threshold: Optional[float] = None,
+        footer: Optional[str] = None,
         style: GenomeWideStyle = GenomeWideStyle(),
     ) -> Any:
         """Create stacked Manhattan plots for multiple GWAS datasets.
@@ -333,6 +372,9 @@ class ManhattanPlotter:
             panel_labels: Labels for each panel (one per DataFrame).
             figsize: Figure size as (width, height).
             title: Overall plot title.
+            suggestive_threshold: P-value for a second, suggestive line on
+                every panel, such as 1e-5. None draws none.
+            footer: One small italic line under the panels, or None for none.
             style: Palette, points, fonts and chromosome axis, shared by
                 every panel.
 
@@ -353,6 +395,9 @@ class ManhattanPlotter:
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
+        suggestive_threshold = resolve_threshold(
+            suggestive_threshold, None, parameter="suggestive_threshold"
+        )
         n_gwas = len(frames)
         if n_gwas == 0:
             raise ValidationError("At least one GWAS DataFrame required")
@@ -363,6 +408,7 @@ class ManhattanPlotter:
         specs = stacked_manhattan_specs(
             prepared,
             significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
             panel_labels=panel_labels,
             style=style,
         )
@@ -378,6 +424,7 @@ class ManhattanPlotter:
                 first_panel_title=None if titled else title,
                 title_fontsize=style.title_fontsize,
                 title_fontweight=style.title_fontweight,
+                footer=footer,
                 top=0.90 if titled and title else 0.95,
                 hspace=None if titled else 0.1,
             ),
@@ -436,11 +483,9 @@ class ManhattanPlotter:
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
-
-        if suggestive_threshold is not None:
-            suggestive_threshold = validate_threshold(
-                suggestive_threshold, parameter="suggestive_threshold"
-            )
+        suggestive_threshold = resolve_threshold(
+            suggestive_threshold, None, parameter="suggestive_threshold"
+        )
         manhattan = prepare_genomewide_frames(
             [df], config, species=self.species, style=style
         )[0]
@@ -478,6 +523,9 @@ class ManhattanPlotter:
         panel_labels: Optional[List[str]] = None,
         figsize: Tuple[float, float] = (14, 8),
         title: Optional[str] = None,
+        suggestive_threshold: Optional[float] = None,
+        lambda_gc: Optional[Sequence[Optional[float]]] = None,
+        footer: Optional[str] = None,
         style: GenomeWideStyle = GenomeWideStyle(),
     ) -> Any:
         """Create stacked side-by-side Manhattan and QQ plots for multiple GWAS.
@@ -496,6 +544,13 @@ class ManhattanPlotter:
             panel_labels: List of labels for each GWAS (one per dataset).
             figsize: Figure size as (width, height).
             title: Overall plot title.
+            suggestive_threshold: P-value for a second, suggestive line on
+                every Manhattan panel, such as 1e-5. None draws none.
+            lambda_gc: Genomic inflation factors to show on the QQ panels, one
+                per DataFrame, for a caller who computed them another way. A
+                None entry computes that panel's factor from its plotted
+                p-values, and None computes every one.
+            footer: One small italic line under the panels, or None for none.
             style: Palette, points, fonts and chromosome axis, shared by
                 every panel.
 
@@ -503,8 +558,9 @@ class ManhattanPlotter:
             Figure object (type depends on backend).
 
         Raises:
-            ValidationError: If a frame is empty or lacks a configured column, or
-                a threshold is outside (0, 1].
+            ValidationError: If a frame is empty or lacks a configured column,
+                a threshold is outside (0, 1], or ``lambda_gc`` does not hold
+                one value per frame.
 
         Example:
             >>> fig = plotter.plot_manhattan_qq_stacked(
@@ -516,9 +572,13 @@ class ManhattanPlotter:
         significance_threshold = resolve_threshold(
             significance_threshold, self.genomewide_threshold
         )
+        suggestive_threshold = resolve_threshold(
+            suggestive_threshold, None, parameter="suggestive_threshold"
+        )
         n_gwas = len(frames)
         if n_gwas == 0:
             raise ValidationError("At least one GWAS DataFrame required")
+        lambdas = _lambda_per_panel(lambda_gc, n_gwas)
 
         manhattans = prepare_genomewide_frames(
             frames, config, species=self.species, style=style
@@ -526,14 +586,15 @@ class ManhattanPlotter:
         specs = stacked_manhattan_specs(
             manhattans,
             significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
             panel_labels=panel_labels,
             style=style,
         )
         panels: List[Panel] = []
-        for index, spec in enumerate(specs):
+        for index, (spec, panel_lambda) in enumerate(zip(specs, lambdas)):
             panels += _with_qq(
                 spec,
-                lambda_gc=None,
+                lambda_gc=panel_lambda,
                 show_confidence_band=show_confidence_band,
                 show_lambda=show_lambda,
                 title_fontsize=10,
@@ -546,7 +607,7 @@ class ManhattanPlotter:
                 panels,
                 figsize=figsize,
                 title=title,
-                footer=None,
+                footer=footer,
                 style=style,
                 hspace=None if specs[0].title is not None else 0.15,
             ),

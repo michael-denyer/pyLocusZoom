@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A `ty` 1.4.0 hook type-checks `src/` with warnings as errors, so the `pre-commit` CI job holds it at zero diagnostics. `[tool.ty]` in `pyproject.toml` pins Python 3.11 and limits the check to `src/`; `tests/` stays out because many tests pass wrong types on purpose.
+- `plot_manhattan`, `plot_manhattan_stacked` and `plot_manhattan_qq_stacked` take `suggestive_threshold` and `footer`, as `plot_manhattan_qq` does. A categorical `plot_manhattan` takes both too.
+- `plot_manhattan_qq_stacked` takes `lambda_gc`, a sequence with one inflation factor per DataFrame. A `None` entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`.
 
 ### Changed
 
@@ -21,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `prepare_eqtl_for_plotting` and `prepare_finemapping_for_plotting` raise `ValidationError` when only some of `chrom`, `start` and `end` are given. They ignored the region and returned every row, other chromosomes included. Give all three, or none to keep every row.
 - The warning that Ensembl served a different assembly than `genome_build` names the line that called `plot()` or `plot_stacked()`. It named a line inside `ensembl.py`.
 - A missing plotly or bokeh raises `OptionalDependencyMissing`, as a missing pyliftover does, so `except PyLocusZoomError` catches it. It raised a plain `ImportError`; the new error is still an `ImportError`, and keeps the original one as its cause.
-- The `footer` of `plot_manhattan_qq` no longer overlaps tall x labels on matplotlib or plotly, such as rotated chromosome labels in a large font. Both backends now raise the panels until the labels clear it. matplotlib raises `ValidationError` for a figure too short to hold both. Figures whose labels already cleared the footer do not change.
+- The `footer` of `plot_manhattan_qq` no longer overlaps tall x labels on matplotlib or plotly, such as rotated chromosome labels in a large font. Both backends now raise the panels until the labels clear it. matplotlib raises `ValidationError` for a figure too short to hold both. At the default size and style the figure does not change.
 
 ## [5.6.1] - 2026-12-17
 

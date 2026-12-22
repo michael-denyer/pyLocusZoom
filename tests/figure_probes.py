@@ -34,8 +34,10 @@ Vocabulary:
   not a format.
 """
 
+import html
 import json
 import math
+import re
 from typing import NamedTuple, Optional
 
 from matplotlib.colors import to_hex
@@ -281,6 +283,15 @@ class MatplotlibProbe:
     def colorbar_titles(self, fig):
         """The title of every colour scale on the figure."""
         return [ax.get_ylabel() for ax in fig.axes if hasattr(ax, "_colorbar")]
+
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        panels = self.panels(fig)
+        return [
+            *(ax.get_title() for ax in panels if ax.get_title()),
+            *(text.get_text() for ax in panels for text in ax.texts),
+            *(text.get_text() for text in fig.texts),
+        ]
 
     def font_sizes(self, fig):
         """Point sizes of the figure title, panel titles, axis labels and ticks."""
@@ -574,6 +585,11 @@ class PlotlyProbe:
             for trace in fig.data
             if trace.type == "heatmap" and trace.showscale
         ]
+
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        texts = [a.text for a in fig.layout.annotations] + [fig.layout.title.text or ""]
+        return [html.unescape(re.sub(r"</?[bi]>", "", text)) for text in texts if text]
 
     def font_sizes(self, fig):
         """Point sizes of the figure title, panel titles, axis labels and ticks."""
@@ -891,6 +907,17 @@ class BokehProbe:
             for plot in self.panels(fig)
             for bar in plot.right
             if isinstance(bar, ColorBar)
+        ]
+
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        from bokeh.models import Div, Label
+
+        plots = self.panels(fig)
+        return [
+            *(plot.title.text for plot in plots if plot.title.text),
+            *(label.text for plot in plots for label in plot.select({"type": Label})),
+            *(html.unescape(div.text) for div in fig.select({"type": Div})),
         ]
 
     def font_sizes(self, fig):
