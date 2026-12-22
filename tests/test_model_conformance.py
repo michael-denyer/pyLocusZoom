@@ -12,7 +12,7 @@ Each row quotes its ``#guard`` verbatim instead, and
 in the model or a guard on a transcribed function has no row.
 
 ``LiftWindow.lean`` pins no concrete vector as a ``#guard``; its properties are
-tested on the Python by the hypothesis tests in ``tests/test_liftover.py``.
+tested on the Python by the hypothesis tests in ``tests/test_lift_window.py``.
 """
 
 import ast

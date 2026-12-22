@@ -101,7 +101,8 @@ Tests live under `tests/`. Files follow the `test_*.py` naming convention and ma
 | Whether a plot reaches for PLINK | `tests/test_ld_enrichment.py` |
 | Recombination map loading, region lookup and liftover | `tests/test_recombination.py` |
 | Fetching, unpacking and publishing the managed map set | `tests/test_recombination_maps.py` |
-| Coordinate liftover | `tests/test_liftover.py` |
+| Coordinate liftover; the chain cache | `tests/test_liftover.py`; `tests/test_liftover_chains.py` |
+| Regional plots across builds; the window they draw | `tests/test_liftover_plots.py`; `tests/test_lift_window.py` |
 | Species records and `resolve_species` | `tests/test_species.py` |
 | Ensembl gene source; the same against the live API (`integration`) | `tests/test_ensembl.py`; `tests/test_ensembl_integration.py` |
 | UCSC gene source and the build-to-source router | `tests/test_ucsc.py` |
@@ -222,7 +223,7 @@ The runs check that every `.part` sibling is owned by exactly one writer and is 
 | `PlotlyAxes` | `backends/plotly_layout.py` axis names, `backends/_coerce.split_pixels` | The subplot index is a bijection on the grid, and secondary axis names avoid primary names up to 99 subplots. |
 | `RetryLoop` | `_http._with_retries` | At most `max(1, max_retries)` attempts are made, the backoff doubles with no sleep after the last attempt, and the error raised is the last attempt's. |
 
-`tests/test_model_conformance.py` ties the models to the Python on every test run. It fails when a spec cites a line number or a `file.py::symbol` that no longer exists, and it runs the Python on the concrete vectors the Lean models pin as `#guard` lines, so a change that moves a modelled value fails before the model is touched. Its table quotes each `#guard` it covers, and a quoted guard that is no longer in the model, or a new vector guard without a row, fails too. `LiftWindow` pins no concrete vector; the hypothesis tests in `tests/test_liftover.py` cover it. The guard in `PlotlyBackend.create_twin_axis` is a layout lookup, so it is tested in `tests/test_plotly_backend.py` and not modelled.
+`tests/test_model_conformance.py` ties the models to the Python on every test run. It fails when a spec cites a line number or a `file.py::symbol` that no longer exists, and it runs the Python on the concrete vectors the Lean models pin as `#guard` lines, so a change that moves a modelled value fails before the model is touched. Its table quotes each `#guard` it covers, and a quoted guard that is no longer in the model, or a new vector guard without a row, fails too. `LiftWindow` pins no concrete vector; the hypothesis tests in `tests/test_lift_window.py` cover it. The guard in `PlotlyBackend.create_twin_axis` is a layout lookup, so it is tested in `tests/test_plotly_backend.py` and not modelled.
 
 After changing one of those functions, update its model and run the checker on the package, which builds all six models:
 
