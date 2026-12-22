@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `LiftoverConfig(chain_path=...)` accepts any path-like object. An unhashable one raised `TypeError` from the chain cache.
+- `prepare_eqtl_for_plotting` and `prepare_finemapping_for_plotting` raise `ValidationError` when only some of `chrom`, `start` and `end` are given. They ignored the region and returned every row, other chromosomes included. Give all three, or none to keep every row.
+- The warning that Ensembl served a different assembly than `genome_build` names the line that called `plot()` or `plot_stacked()`. It named a line inside `ensembl.py`.
+- A missing plotly or bokeh raises `OptionalDependencyMissing`, as a missing pyliftover does, so `except PyLocusZoomError` catches it. It raised a plain `ImportError`; the new error is still an `ImportError`, and keeps the original one as its cause.
 - `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and the plot then failed with an error about `width_ratios`.
 
 ## [5.6.1] - 2026-12-17

@@ -12,12 +12,13 @@ Backend Registration:
 
 Error Behavior:
     When an optional backend (plotly, bokeh) is requested but not installed,
-    get_backend() raises ImportError with installation instructions.
+    get_backend() raises OptionalDependencyMissing, which is also an
+    ImportError, with installation instructions.
 """
 
 from typing import Literal, get_args
 
-from ..exceptions import ValidationError
+from ..exceptions import OptionalDependencyMissing, ValidationError
 from .base import PlotBackend, SupportsSNPLabels
 
 BackendType = Literal["matplotlib", "plotly", "bokeh"]
@@ -86,7 +87,7 @@ def get_backend(name: BackendType) -> PlotBackend:
         Instantiated backend.
 
     Raises:
-        ImportError: If plotly or bokeh is not installed.
+        OptionalDependencyMissing: If plotly or bokeh is not installed.
         ValidationError: If backend name is completely unknown.
     """
     # Ensure matplotlib is always registered (it's always available)
@@ -98,19 +99,19 @@ def get_backend(name: BackendType) -> PlotBackend:
         if name == "plotly":
             try:
                 from .plotly_backend import PlotlyBackend  # noqa: F401
-            except ImportError:
-                raise ImportError(
+            except ImportError as e:
+                raise OptionalDependencyMissing(
                     "Plotly is required for the plotly backend. "
                     "Install it with: pip install plotly"
-                )
+                ) from e
         elif name == "bokeh":
             try:
                 from .bokeh_backend import BokehBackend  # noqa: F401
-            except ImportError:
-                raise ImportError(
+            except ImportError as e:
+                raise OptionalDependencyMissing(
                     "Bokeh is required for the bokeh backend. "
                     "Install it with: pip install bokeh"
-                )
+                ) from e
 
     if name not in _BACKENDS:
         available = list(_BACKENDS.keys())

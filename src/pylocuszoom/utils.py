@@ -7,6 +7,7 @@ Shared helpers used across multiple modules.
 import os
 import re
 import sys
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional, Union
 
@@ -182,6 +183,24 @@ def normalize_chrom_series(chroms: pd.Series) -> pd.Series:
     return text.str.replace(_CHR_PREFIX, "", regex=True)
 
 
+def whole_region(
+    chrom: Optional[Union[int, str]], start: Optional[int], end: Optional[int]
+) -> Optional[tuple[Union[int, str], int, int]]:
+    """Return the region as one tuple, or None when no part of it is given.
+
+    Raises:
+        ValidationError: If only some of chrom, start and end are given.
+    """
+    if chrom is None and start is None and end is None:
+        return None
+    if chrom is None or start is None or end is None:
+        raise ValidationError(
+            "A region needs chrom, start and end together, got "
+            f"chrom={chrom!r}, start={start!r}, end={end!r}"
+        )
+    return chrom, start, end
+
+
 def filter_by_region(
     df: pd.DataFrame,
     region: tuple,
@@ -230,3 +249,19 @@ def filter_by_region(
     selected = df[mask].copy()
     selected[pos_col] = positions[mask]
     return selected
+
+
+def warn_user(message: str) -> None:
+    """Emit a ``UserWarning`` pointing at the line that called into the package.
+
+    That is the frame above the outermost package frame, however many package
+    or library frames lie in between.
+    """
+    level = depth = 1
+    frame = sys._getframe()
+    while frame is not None:
+        depth += 1
+        if frame.f_globals.get("__name__", "").partition(".")[0] == __package__:
+            level = depth
+        frame = frame.f_back
+    warnings.warn(message, UserWarning, stacklevel=level)
