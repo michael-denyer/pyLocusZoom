@@ -18,7 +18,7 @@ from .utils import (
     normalize_chrom_series,
     whole_region,
 )
-from .validation import ColumnSpec, check
+from .validation import Column, ColumnSpec, check
 
 
 def filter_eqtl_by_gene(
@@ -162,8 +162,7 @@ def _overlap_coordinates(
         df,
         ColumnSpec(
             name="eQTL DataFrame",
-            required=(pos_col, p_col),
-            numeric=(p_col,),
+            columns=(Column(pos_col), Column(p_col, "numeric")),
             error_class=EQTLValidationError,
         ),
     )

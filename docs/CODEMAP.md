@@ -191,12 +191,12 @@ Each static format is a `LoaderSpec` constant plus a thin public wrapper, `load_
 
 ## [2] Validation
 
-One validation engine, driven declaratively. `validation.py` holds the rule vocabulary, a frozen `ColumnSpec` and the `check(df, spec)` function that runs it, and knows no family. `schemas.py` holds every family contract as a value: a `*_LOAD` constant is the strict contract a loader applies, a `*_plot_spec` builder over the caller's column names the permissive one a plotter applies, and callers hand either to `check`. `resolve_column` owns the rule that a column the caller names must exist ([ADR-0010](adr/0010-strict-intake-boundary.md)). Plot options validate via Pydantic.
+One validation engine, driven declaratively. `validation.py` holds the rule vocabulary, a frozen `ColumnSpec` that declares each column once as a `Column`, and the `check(df, spec)` function that runs it, and knows no family. `schemas.py` holds every family contract as a value: a `*_LOAD` constant is the strict contract a loader applies, a `*_plot_spec` builder over the caller's column names the permissive one a plotter applies, and callers hand either to `check`. `resolve_column` owns the rule that a column the caller names must exist ([ADR-0010](adr/0010-strict-intake-boundary.md)). Plot options validate via Pydantic.
 
 | ID | Component | Description | File |
 |----|-----------|-------------|-----------|
-| 2a | ColumnSpec | Frozen per-family validation contract (required, numeric, finite, whole, not-null, ranges, p-value, ordering) | [validation.py](../src/pylocuszoom/validation.py) |
-| 2a | RangeRule | One numeric-range constraint inside a `ColumnSpec` | [validation.py](../src/pylocuszoom/validation.py) |
+| 2a | ColumnSpec | Frozen per-family validation contract (columns, ordering, non-empty, error class) | [validation.py](../src/pylocuszoom/validation.py) |
+| 2a | Column | Every rule one column must satisfy: its domain (numeric, finite, whole, position or p-value), presence, nulls and bounds | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | check | Runs a `ColumnSpec` against a DataFrame in fixed rule order | [validation.py](../src/pylocuszoom/validation.py) |
 | 2a | resolve_column | Resolves a column the caller named, raising if the frame lacks it; only the canonical `rs`, `cs` and `category` defaults may be absent | [validation.py](../src/pylocuszoom/validation.py) |
 | 2b | Canonical | The column names every loader emits and every plotter defaults to | [schemas.py](../src/pylocuszoom/schemas.py) |

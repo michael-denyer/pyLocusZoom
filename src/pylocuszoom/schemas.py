@@ -19,7 +19,7 @@ from .exceptions import (
     LoaderValidationError,
     PheWASValidationError,
 )
-from .validation import ColumnSpec, NumericField, RangeRule
+from .validation import Column, ColumnSpec
 
 
 class Canonical:
@@ -44,9 +44,7 @@ def gwas_load_spec(
     """Return the strict contract for a GWAS file a loader just parsed."""
     return ColumnSpec(
         name="GWAS",
-        required=(p_col,),
-        fields=(NumericField(pos_col, "position"),),
-        pvalue=p_col,
+        columns=(Column(p_col, "pvalue"), Column(pos_col, "position")),
         error_class=LoaderValidationError,
     )
 
@@ -65,10 +63,10 @@ def gwas_plot_spec(
         rs_col: Column name for SNP ids, required when given.
         chrom_col: Column name for chromosome, required when given.
     """
-    optional = tuple(col for col in (rs_col, chrom_col) if col is not None)
+    named = (pos_col, p_col, rs_col, chrom_col)
     return ColumnSpec(
         name="gwas_df",
-        required=(pos_col, p_col, *optional),
+        columns=tuple(Column(col) for col in named if col is not None),
         non_empty=True,
     )
 
@@ -86,10 +84,10 @@ def genomewide_coordinate_spec(pos_col: str, chrom_col: str) -> ColumnSpec:
     """
     return ColumnSpec(
         name="gwas_df",
-        required=(pos_col, chrom_col),
-        numeric=(pos_col,),
-        not_null=(pos_col, chrom_col),
-        ranges=(RangeRule(pos_col, min_val=1),),
+        columns=(
+            Column(pos_col, "numeric", nullable=False, low=1),
+            Column(chrom_col, nullable=False),
+        ),
     )
 
 
@@ -104,16 +102,14 @@ def qq_weight_spec(weight_col: str) -> ColumnSpec:
     """
     return ColumnSpec(
         name="gwas_df",
-        required=(weight_col,),
-        numeric=(weight_col,),
-        not_null=(weight_col,),
-        ranges=(
-            RangeRule(
+        columns=(
+            Column(
                 weight_col,
-                min_val=0,
-                max_val=float("inf"),
-                exclusive_min=True,
-                exclusive_max=True,
+                "numeric",
+                nullable=False,
+                low=0,
+                high=float("inf"),
+                exclusive=True,
             ),
         ),
     )
@@ -121,10 +117,12 @@ def qq_weight_spec(weight_col: str) -> ColumnSpec:
 
 GENES_LOAD = ColumnSpec(
     name="Gene annotation",
-    required=(Canonical.CHROM, "start", "end", "gene_name"),
-    numeric=("start", "end"),
-    not_null=("start", "end"),
-    ranges=(RangeRule("start", min_val=0),),
+    columns=(
+        Column(Canonical.CHROM),
+        Column("start", "numeric", nullable=False, low=0),
+        Column("end", "numeric", nullable=False),
+        Column("gene_name"),
+    ),
     ordering=(("start", "end"),),
     error_class=LoaderValidationError,
 )
@@ -132,15 +130,26 @@ GENES_LOAD = ColumnSpec(
 BED_LOAD = replace(
     GENES_LOAD,
     name="BED",
-    fields=(NumericField("start", "whole"), NumericField("end", "whole")),
+    columns=(
+        Column(Canonical.CHROM),
+        Column("start", "whole", nullable=False, low=0),
+        Column("end", "whole", nullable=False),
+        Column("gene_name"),
+    ),
 )
 
 # A row with end < start is rejected, not swapped: the gene row layout and the
 # band drawing read it differently, and it signals a wrong column mapping.
 GENES_PLOT = ColumnSpec(
     name="genes_df",
-    required=(Canonical.CHROM, "start", "end", "gene_name"),
-    optional=("gene_id", "strand"),
+    columns=(
+        Column(Canonical.CHROM),
+        Column("start"),
+        Column("end"),
+        Column("gene_name"),
+        Column("gene_id", required=False),
+        Column("strand", required=False),
+    ),
     ordering=(("start", "end"),),
 )
 
@@ -152,28 +161,29 @@ _MAX_RECOMBINATION_RATE = float_info.max / 100
 
 RECOMBINATION_PLOT = ColumnSpec(
     name="recomb_df",
-    required=(Canonical.POS, "rate"),
-    fields=(NumericField(Canonical.POS, "finite"), NumericField("rate", "finite")),
-    not_null=(Canonical.POS,),
-    ranges=(
-        RangeRule(
-            "rate", min_val=-_MAX_RECOMBINATION_RATE, max_val=_MAX_RECOMBINATION_RATE
+    columns=(
+        Column(Canonical.POS, "finite", nullable=False),
+        Column(
+            "rate",
+            "finite",
+            low=-_MAX_RECOMBINATION_RATE,
+            high=_MAX_RECOMBINATION_RATE,
         ),
     ),
 )
 
-_POSITION = NumericField(Canonical.POS, "position")
-_OPTIONAL_POSITION = replace(_POSITION, optional=True)
+_POSITION = Column(Canonical.POS, "position")
+_OPTIONAL_POSITION = replace(_POSITION, required=False)
+_EQTL = (Column(Canonical.P, "pvalue"), Column("gene"))
+_PIP = Column("pip", "numeric", nullable=False, low=0, high=1)
 
 EQTL_LOAD = ColumnSpec(
     name="eQTL",
-    required=(Canonical.P, "gene"),
-    fields=(_POSITION,),
-    pvalue=Canonical.P,
+    columns=(*_EQTL, _POSITION),
     error_class=LoaderValidationError,
 )
 
-MATRIXEQTL_LOAD = replace(EQTL_LOAD, fields=(_OPTIONAL_POSITION,))
+MATRIXEQTL_LOAD = replace(EQTL_LOAD, columns=(*_EQTL, _OPTIONAL_POSITION))
 
 
 def eqtl_plot_spec(
@@ -182,23 +192,23 @@ def eqtl_plot_spec(
     """Return the plot-time contract for an eQTL frame."""
     return ColumnSpec(
         name="eQTL DataFrame",
-        required=(pos_col, p_col),
-        optional=("gene", "effect_size"),
+        columns=(
+            Column(pos_col),
+            Column(p_col),
+            Column("gene", required=False),
+            Column("effect_size", required=False),
+        ),
         error_class=EQTLValidationError,
     )
 
 
 FINEMAPPING_LOAD = ColumnSpec(
     name="Fine-mapping",
-    required=("pip",),
-    fields=(_POSITION,),
-    numeric=("pip",),
-    not_null=("pip",),
-    ranges=(RangeRule("pip", min_val=0, max_val=1),),
+    columns=(_PIP, _POSITION),
     error_class=LoaderValidationError,
 )
 
-CAVIAR_LOAD = replace(FINEMAPPING_LOAD, fields=(_OPTIONAL_POSITION,))
+CAVIAR_LOAD = replace(FINEMAPPING_LOAD, columns=(_PIP, _OPTIONAL_POSITION))
 
 
 def finemapping_plot_spec(
@@ -207,9 +217,7 @@ def finemapping_plot_spec(
     """Return the plot-time contract for a fine-mapping frame."""
     return ColumnSpec(
         name="Fine-mapping DataFrame",
-        required=(pos_col, pip_col),
-        numeric=(pip_col,),
-        ranges=(RangeRule(pip_col, min_val=0, max_val=1),),
+        columns=(Column(pos_col), Column(pip_col, "numeric", low=0, high=1)),
         error_class=FinemappingValidationError,
     )
 
@@ -225,7 +233,7 @@ def phewas_plot_spec(
     """
     return ColumnSpec(
         name="PheWAS DataFrame",
-        required=(phenotype_col, p_col),
+        columns=(Column(phenotype_col), Column(p_col)),
         error_class=PheWASValidationError,
     )
 
@@ -239,8 +247,12 @@ def forest_plot_spec(
     """Return the contract for a forest-plot frame."""
     return ColumnSpec(
         name="Forest plot DataFrame",
-        required=(study_col, effect_col, ci_lower_col, ci_upper_col),
-        numeric=(effect_col, ci_lower_col, ci_upper_col),
+        columns=(
+            Column(study_col),
+            Column(effect_col, "numeric"),
+            Column(ci_lower_col, "numeric"),
+            Column(ci_upper_col, "numeric"),
+        ),
         ordering=(
             (ci_lower_col, effect_col),
             (effect_col, ci_upper_col),
@@ -259,4 +271,4 @@ def coloc_plot_spec(name: str, pos_col: str, p_col: str) -> ColumnSpec:
         p_col: Column name for p-values, whose values the ``"coloc"`` row of
             ``_data.P_VALUE_POLICY`` checks.
     """
-    return ColumnSpec(name=name, required=(pos_col, p_col), numeric=(pos_col,))
+    return ColumnSpec(name=name, columns=(Column(pos_col, "numeric"), Column(p_col)))

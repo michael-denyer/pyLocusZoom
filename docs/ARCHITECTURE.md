@@ -204,8 +204,9 @@ stages:
    column role like the others: a frame without `chrom_col` raises unless the
    caller passes `chrom_col=None` for position-only selection. Every input
    error, including a config model's, raises `pylocuszoom.ValidationError`.
-   A `NumericField` carries the entire position rule. MatrixEQTL and CAVIAR
-   may omit it and must meet the same checks when it is present. The loader
+   Each column is declared once, as a `Column`, whose `"position"` domain is
+   the entire position rule. MatrixEQTL and CAVIAR files may omit the
+   position, which must meet the same checks when it is present. The loader
    engine resolves output names before transforming or filtering rows.
    P-value-bearing plot paths share `_data.prepare_pvalue_data()`, which
    drops or rejects null, non-real, non-numeric and out-of-range p-values as the

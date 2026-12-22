@@ -13,8 +13,8 @@ from .exceptions import ValidationError
 from .logging import logger
 
 P_VALUE_FLOOR = 1e-300
-# Upper bound of the p-value domain, shared with ColumnSpec.pvalue so strict
-# validation and plot-time intake cannot drift apart.
+# Upper bound of the p-value domain, shared with the "pvalue" domain of
+# validation.Column so strict validation and plot-time intake cannot drift apart.
 P_VALUE_MAX = 1.0
 
 
@@ -71,7 +71,7 @@ P_VALUE_POLICY: Mapping[PValueFamily, PValuePolicy] = MappingProxyType(
         "eqtl": PValuePolicy(allow_zero=False, reject_invalid=False),
         "phewas": PValuePolicy(allow_zero=False, reject_invalid=True),
         "coloc": PValuePolicy(allow_zero=False, reject_invalid=True),
-        # Every loader, through ColumnSpec.pvalue.
+        # Every loader, through the "pvalue" domain of validation.Column.
         "loader": PValuePolicy(allow_zero=False, reject_invalid=True),
     }
 )
