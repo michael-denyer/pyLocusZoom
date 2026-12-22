@@ -656,8 +656,24 @@ class TestLiftMap:
         ):
             self.lift(self.MAP, {})
 
-    def test_an_empty_map_lifts_to_an_empty_map(self):
+    @pytest.mark.parametrize(
+        ("chain_chrom", "reason"),
+        [("chr1", "1 unmapped"), ("chr2", "chr1 is unknown to the liftover chain")],
+    )
+    def test_a_prefixed_chromosome_is_named_once_in_the_error(
+        self, chain_chrom, reason
+    ):
+        df = pd.DataFrame({"pos": [100], "rate": [1.0]})
+        lifter = InMemoryLifter({(chain_chrom, 0): 0})
+
+        with pytest.raises(
+            ValidationError, match=f"in the chr1 recombination map: {reason}"
+        ):
+            _lift_map(df, lifter, "chr1", None)
+
+    def test_an_empty_map_lifts_to_an_empty_map(self, recwarn):
         assert self.lift({}, {}).empty
+        assert list(recwarn) == []
 
     def test_the_build_names_the_chromosome_for_the_chain(self):
         df = pd.DataFrame({"pos": [100], "rate": [1.0]})

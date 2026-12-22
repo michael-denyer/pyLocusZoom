@@ -595,8 +595,10 @@ def _lift_map(
         ``rate`` describe the target build.
 
     Raises:
-        ValidationError: If the map has rows and none of them lift.
+        ValidationError: If the map has rows and none of them lift, or a
+            source position or lifted target is not a valid base position.
     """
+    chrom = normalize_chrom(chrom)
     df = df.sort_values("pos", kind="stable").reset_index(drop=True)
     lift = liftover_region(df, chrom=chrom, lifter=lifter, pos_col="pos", build=build)
     if lift.lifted_df.empty and not df.empty:
@@ -604,9 +606,9 @@ def _lift_map(
             f"Liftover mapped none of the {len(df)} positions in the "
             f"chr{chrom} recombination map: {describe_drops(lift, chrom)}"
         )
-    df = lift.lifted_df.assign(reverse=lift.reverse_strand).sort_values(
-        "pos", kind="stable"
-    )
+    df = lift.lifted_df.assign(
+        reverse=np.array(lift.reverse_strand, dtype=bool)
+    ).sort_values("pos", kind="stable")
     # The index still numbers the rows in source order.
     source_row = df.index.to_series()
     step = source_row.shift(-1) - source_row
