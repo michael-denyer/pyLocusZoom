@@ -1,7 +1,0 @@
-# The scan reads this file because it sits beside uv.lock. Give every entry an
-# ignoreUntil date, so that the scan fails again and the advisory is rechecked.
-
-[[IgnoredVulns]]
-id = "GHSA-rr9w-vmjp-9cg9"  # CVE-2026-137940, Pillow up to 13.0.0
-ignoreUntil = 2027-01-22
-reason = "No fixed Pillow release. The fault is in PIL.ImageMath integer division, which pyLocusZoom, matplotlib and bokeh do not call."
