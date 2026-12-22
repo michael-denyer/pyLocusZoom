@@ -377,8 +377,6 @@ class PlotlyProbe:
 
     def hover_fields(self, fig, panel=0):
         """The distinct tooltip layouts of one panel's traces."""
-        import re
-
         xref = self._xref(fig, panel)
         layouts = set()
         for trace in fig.data:
@@ -588,7 +586,7 @@ class PlotlyProbe:
 
     def texts(self, fig):
         """Panel titles in panel order, panel labels, figure title and footer."""
-        texts = [a.text for a in fig.layout.annotations] + [fig.layout.title.text or ""]
+        texts = [*(a.text for a in fig.layout.annotations), fig.layout.title.text]
         return [html.unescape(re.sub(r"</?[bi]>", "", text)) for text in texts if text]
 
     def font_sizes(self, fig):
@@ -655,8 +653,6 @@ class BokehProbe:
 
     def hover_values(self, fig):
         """Every value a hover tooltip can show, as strings."""
-        import re
-
         from bokeh.models import GlyphRenderer, HoverTool
 
         values = set()
@@ -677,8 +673,6 @@ class BokehProbe:
 
     def hover_fields(self, fig, panel=0):
         """The distinct tooltip layouts of one panel's hover tools."""
-        import re
-
         from bokeh.models import HoverTool
 
         return {

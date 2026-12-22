@@ -591,7 +591,7 @@ class ManhattanPlotter:
             style=style,
         )
         panels: List[Panel] = []
-        for index, (spec, panel_lambda) in enumerate(zip(specs, lambdas)):
+        for spec, panel_lambda in zip(specs, lambdas):
             panels += _with_qq(
                 spec,
                 lambda_gc=panel_lambda,
@@ -599,7 +599,7 @@ class ManhattanPlotter:
                 show_lambda=show_lambda,
                 title_fontsize=10,
                 label_fontsize=10,
-                show_x_label=index == n_gwas - 1,
+                show_x_label=spec.x_label is not None,
             )
         return render_figure(
             self._backend,
