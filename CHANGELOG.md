@@ -15,10 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. A matplotlib plot that used the value then failed when saved as PNG or PDF, with an error that did not name the field. Plotly and bokeh wrote the figure.
+- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. On matplotlib, an infinite `y_headroom` then failed while plotting, and the other two failed when the figure was saved as PNG or PDF. None of the errors named the field. Plotly and bokeh wrote the figure.
 - `GenomeWideStyle` rejects an infinite `line_width` by that name. It was accepted, and saving a matplotlib plot as PDF then failed with an error that did not name the field.
 - `LDHeatmapInput` rejects an infinite `height` by that name. The error named `height_ratios`, which is not an argument.
-- A figure size that is infinite, NaN, zero or negative raises `ValidationError`. Most raised an error from the plotting library, such as `cannot convert float infinity to integer`, and bokeh, and matplotlib for some plots, drew a figure of zero width. `DisplayConfig` and `ColocConfig` reject an infinite or NaN `figsize` when they are built. A stacked regional plot still accepts a height of zero or less, which means no minimum height.
+- A figure size that is infinite, NaN, zero or negative raises `ValidationError`. Most raised an error from the plotting library, such as `cannot convert float infinity to integer`, and bokeh, and matplotlib for some plots, drew a figure of zero width or height. `DisplayConfig` and `ColocConfig` reject an infinite or NaN `figsize` when they are built. A stacked regional plot still accepts a height of zero or less, which means no minimum height.
 - Every error of `calculate_colocalization_overlap` about a frame says whether it is the GWAS or the eQTL one. A missing or non-numeric column in the GWAS frame was reported as "eQTL DataFrame", and the errors about positions, p-value ranges and chromosomes named neither.
 - `calculate_colocalization_overlap` raises `EQTLValidationError` when a frame has two chromosome columns of the same name, as it does for position and p-value columns. It raised a plain `ValueError` from pandas.
 
