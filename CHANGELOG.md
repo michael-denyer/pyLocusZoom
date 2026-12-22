@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Annotations now say what the code accepts: `PlotBackend.set_xticks`, `set_yticks` and `add_heatmap` take any sequence of positions, the eQTL, fine-mapping and recombination region functions take a chromosome name as well as a number, `load_recombination_map` takes a `Path` directory, and `get_phewas_category_palette` keys the palette by whatever category values it is given. No runtime behaviour changes.
+- The liftover of a recombination map is a separate internal function with its own tests, including inversions, strand flips and positions that do not lift. `get_recombination_rate_for_region` returns the same rates as before.
 
 ### Fixed
 

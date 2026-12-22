@@ -22,7 +22,7 @@ import pandas as pd
 from ._http import stream_file
 from ._liftover import CoordinateLifter, chain_lifter, describe_drops, liftover_region
 from .exceptions import DataDownloadError, RecombinationMapNotFound, ValidationError
-from .genome_build import GENOME_BUILDS, assembly_token, resolve_build
+from .genome_build import GENOME_BUILDS, GenomeBuild, assembly_token, resolve_build
 from .logging import logger
 from .species import Species, resolve_species
 from .utils import _platform_cache_base, normalize_chrom
@@ -563,33 +563,58 @@ def get_recombination_rate_for_region(
     df = load_recombination_map(chrom, species=record, data_dir=map_dir)
     if lifter is not None:
         logger.debug(f"Lifting over recombination map for chr{chrom}")
-        df = df.sort_values("pos", kind="stable").reset_index(drop=True)
-        lift = liftover_region(
-            df, chrom=chrom, lifter=lifter, pos_col="pos", build=lift_build
-        )
-        if lift.lifted_df.empty and not df.empty:
-            raise ValidationError(
-                f"Liftover mapped none of the {len(df)} positions in the "
-                f"chr{chrom} recombination map: {describe_drops(lift, chrom)}"
-            )
-        # A target interval is known only when consecutive source boundaries
-        # stay adjacent on the same strand. For inversions the source rate
-        # comes from the right endpoint in target order.
-        df = lift.lifted_df.assign(reverse=lift.reverse_strand).sort_values(
-            "pos", kind="stable"
-        )
-        source_row = df.index.to_series()
-        step = source_row.shift(-1) - source_row
-        forward = (
-            ~df["reverse"] & ~df["reverse"].shift(-1, fill_value=False) & step.eq(1)
-        )
-        reverse = (
-            df["reverse"] & df["reverse"].shift(-1, fill_value=False) & step.eq(-1)
-        )
-        rates = df["rate"]
-        df["rate"] = rates.where(forward | step.isna()).mask(reverse, rates.shift(-1))
+        df = _lift_map(df, lifter, chrom, lift_build)
 
     return map_rows_covering(df, start, end)[["pos", "rate"]].reset_index(drop=True)
+
+
+def _lift_map(
+    df: pd.DataFrame,
+    lifter: CoordinateLifter,
+    chrom: Union[int, str],
+    build: Optional[GenomeBuild],
+) -> pd.DataFrame:
+    """Lift a recombination map, keeping each rate with the interval it covers.
+
+    A row's ``rate`` covers the interval from its ``pos`` to the next row's. A
+    target interval is known only when its two ends were consecutive source
+    rows that lifted to the same strand, in source order on the forward strand
+    and swapped on the reverse strand; any other row's rate is missing. A
+    swapped interval's rate moves to the row that is now on the left. The last
+    row starts no interval and keeps the rate it had.
+
+    Args:
+        df: One chromosome's map rows with ``pos`` and ``rate`` columns, in any
+            order and with any index.
+        lifter: Lifter from the map's build to the target build.
+        chrom: Chromosome of the map, bare or ``chr``-prefixed.
+        build: Build whose UCSC chromosome renames apply, or None for none.
+
+    Returns:
+        The rows that lifted, sorted by target ``pos``. Only ``pos`` and
+        ``rate`` describe the target build.
+
+    Raises:
+        ValidationError: If the map has rows and none of them lift.
+    """
+    df = df.sort_values("pos", kind="stable").reset_index(drop=True)
+    lift = liftover_region(df, chrom=chrom, lifter=lifter, pos_col="pos", build=build)
+    if lift.lifted_df.empty and not df.empty:
+        raise ValidationError(
+            f"Liftover mapped none of the {len(df)} positions in the "
+            f"chr{chrom} recombination map: {describe_drops(lift, chrom)}"
+        )
+    df = lift.lifted_df.assign(reverse=lift.reverse_strand).sort_values(
+        "pos", kind="stable"
+    )
+    # The index still numbers the rows in source order.
+    source_row = df.index.to_series()
+    step = source_row.shift(-1) - source_row
+    forward = ~df["reverse"] & ~df["reverse"].shift(-1, fill_value=False) & step.eq(1)
+    reverse = df["reverse"] & df["reverse"].shift(-1, fill_value=False) & step.eq(-1)
+    rates = df["rate"]
+    df["rate"] = rates.where(forward | step.isna()).mask(reverse, rates.shift(-1))
+    return df
 
 
 def map_rows_covering(df: pd.DataFrame, start: int, end: int) -> pd.DataFrame:
