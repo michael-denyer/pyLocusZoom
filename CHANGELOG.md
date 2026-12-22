@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. Every matplotlib plot that used the value then failed with an error that did not name the field, and plotly and bokeh wrote the figure.
+- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted. A matplotlib plot that used the value then failed when saved as PNG or PDF, with an error that did not name the field. Plotly and bokeh wrote the figure.
 - `calculate_colocalization_overlap` raises `EQTLValidationError` when a frame has two chromosome columns of the same name, as it does for position and p-value columns. It raised a plain `ValueError` from pandas.
 
 ## [5.7.0] - 2026-12-22
