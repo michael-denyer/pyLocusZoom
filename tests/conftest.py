@@ -62,6 +62,14 @@ def cache_home(tmp_path, monkeypatch):
     return tmp_path / "cache" / "pylocuszoom"
 
 
+# chr1 [0, 1000) -> chr1 [100, 1100); chr1 [1000, 2000) -> chr5 [0, 1000).
+# 1-based chr1:1000 is 0-based 999, the last base of the first block.
+SPLIT_CHAIN = (
+    "chain 1000 chr1 5000 + 0 1000 chr1 5000 + 100 1100 1\n1000\n\n"
+    "chain 1000 chr1 5000 + 1000 2000 chr5 5000 + 0 1000 2\n1000\n\n"
+)
+
+
 @pytest.fixture
 def serve_chain(monkeypatch):
     """Fake the liftover chain download, the one place its patch target is named.

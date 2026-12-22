@@ -87,8 +87,9 @@ class GeneSource:
         cache_species: Key the cache is partitioned by, e.g. the Ensembl
             species name or the UCSC genome name.
         build_token: Extra cache-key component. Ensembl serves every build of a
-            species from one URL, so its entries have to be keyed by build;
-            a UCSC genome already names one build, so it needs none.
+            species from one URL, so its entries have to be keyed by build. A
+            UCSC genome already names one build, so its token instead marks
+            how the entry was fetched, and changing it retires older entries.
         fetch: Fetch the annotations for (chrom, start, end). Always raises
             ``ReferenceAPIError`` on failure rather than returning empty
             frames.

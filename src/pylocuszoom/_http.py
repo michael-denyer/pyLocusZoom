@@ -56,8 +56,7 @@ def _with_retries(
         ValueError: If ``max_retries`` is below 1 or ``retry_delay`` is
             negative, before the first attempt.
         requests.RequestException: The last attempt's error, or the first
-            error that is not worth retrying. Its ``attempts`` attribute is
-            the number of attempts made.
+            error that is not worth retrying.
     """
     if max_retries < 1:
         raise ValueError(f"max_retries must be at least 1, got {max_retries}")
@@ -70,8 +69,6 @@ def _with_retries(
             return attempt()
         except requests.RequestException as e:
             if attempt_number >= max_retries or not _retryable(e):
-                # Callers read the count back to word their error.
-                e.attempts = attempt_number  # ty: ignore[missing-attribute]
                 raise
             logger.warning(f"{what} failed (attempt {attempt_number}): {e}")
             time.sleep(delay)
@@ -151,7 +148,7 @@ def request_json(
         if not _retryable(e):
             raise error_cls(str(e)) from e
         raise error_cls(
-            f"{service} API request failed after {e.attempts} attempts: {e}"  # ty: ignore[missing-attribute]
+            f"{service} API request failed after {max_retries} attempts: {e}"
         ) from e
 
     try:
@@ -201,7 +198,7 @@ def stream_file(
             retry_delay=retry_delay,
         )
     except requests.RequestException as e:
-        after = f" after {e.attempts} attempts" if _retryable(e) else ""  # ty: ignore[missing-attribute]
+        after = f" after {max_retries} attempts" if _retryable(e) else ""
         raise DataDownloadError(f"Failed to download {url}{after}: {e}") from e
     if sha256 is not None:
         with partial_path.open("rb") as downloaded:

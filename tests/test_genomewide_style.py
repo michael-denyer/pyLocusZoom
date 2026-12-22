@@ -96,11 +96,12 @@ class TestModel:
             ("point_edge_width", -0.1),
             ("y_headroom", -0.1),
             ("manhattan_qq_width_ratio", 0),
+            ("manhattan_qq_width_ratio", float("inf")),
             ("panel_label_position", "below"),
         ],
     )
     def test_rejects_invalid_values(self, field, value):
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match=field):
             GenomeWideStyle(**{field: value})
 
     def test_palette_is_normalised_to_hex(self):

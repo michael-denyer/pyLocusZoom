@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Lifting a recombination map that has a header and no rows no longer emits a pandas deprecation warning.
 - The error for a recombination map with no lifted position names the chromosome `chr1` when it is given as `chr1`. It said `chrchr1`.
+- `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and the plot then failed with an error about `width_ratios`.
 
 ## [5.6.2] - 2026-12-22
 
