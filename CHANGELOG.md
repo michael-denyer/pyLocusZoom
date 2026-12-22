@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The liftover of a recombination map is a separate internal function with its own tests, including inversions, strand flips and positions that do not lift. `get_recombination_rate_for_region` returns the same rates as before.
+- **Internal: a `ColumnSpec` declares each column once.** One column's rules were spread over up to seven parallel fields (`required`, `optional`, `numeric`, `not_null`, `ranges`, `pvalue` and `fields`). `ColumnSpec` now takes a tuple of `validation.Column` values, each with its domain, presence, nulls and bounds. `RangeRule` and `NumericField` are removed; neither was exported from `pylocuszoom`. The same frames are accepted and rejected, with the same exception types. Two messages differ: a BED file with faults in both `start` and `end` can list them in the other order, and a forest-plot column named for several roles reports its non-numeric dtype once.
 
 ### Fixed
 

@@ -37,9 +37,10 @@ visualization concepts the library renders. Settled decisions live in
 - **`RegionalPlotComposer` + `RegionalFigurePlan`** (`_regional.py`) — the deep
   renderer for regional figures; accepts a typed, ordered panel plan and owns
   figure creation, axis assignment, and dispatch.
-- **`ColumnSpec` + `check`** (`validation.py`) — the validation engine: a
-  frozen contract of column, dtype, null, range, p-value and ordering rules,
-  run in fixed order with every fault accumulated. Per-family `error_class`.
+- **`ColumnSpec` + `Column` + `check`** (`validation.py`) — the validation
+  engine: a frozen contract that declares each column once (domain, presence,
+  nulls, bounds) and orders pairs of columns, run in fixed order with every
+  fault accumulated. Per-family `error_class`.
 - **`spec(family, tier)`** (`schemas.py`) — the one table of family contracts,
   strict at `Tier.LOAD` and permissive at `Tier.PLOT`.
 - **`prepare_pvalue_data`** (`_data.py`) — the p-value intake owner: filters
@@ -89,5 +90,5 @@ engine/spec split have all shipped.
   Plus pure `ensure_recomb_header` for header detection.
 - **Validation engine/spec split** (done) — `validation.py` is the engine and
   knows no family; `schemas.py` is the one table of per-family specs at both
-  tiers. `ColumnSpec.pvalue` is the single owner of the strict `(0, 1]` policy,
-  sharing `P_VALUE_MAX` with `prepare_pvalue_data`.
+  tiers. The `"pvalue"` domain of `Column` is the single owner of the strict
+  `(0, 1]` policy, sharing `P_VALUE_MAX` with `prepare_pvalue_data`.
