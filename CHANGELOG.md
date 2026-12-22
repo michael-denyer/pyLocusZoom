@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.7.0] - 2026-12-22
+
 ### Added
 
 - `plot_manhattan`, `plot_manhattan_stacked` and `plot_manhattan_qq_stacked` take `suggestive_threshold` and `footer`, as `plot_manhattan_qq` does. A categorical `plot_manhattan` takes both too.
