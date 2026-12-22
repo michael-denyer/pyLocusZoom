@@ -50,13 +50,13 @@ from ._plotter_utils import (
     DEFAULT_EQTL_THRESHOLD,
 )
 from .exceptions import ValidationError
+from .ld import LDMetric
 from .schemas import Canonical
 from .utils import normalize_chrom, to_pandas
 
 PValueThreshold = Annotated[
     float, Field(gt=0, le=1), BeforeValidator(validate_threshold)
 ]
-LDMetric = Literal["r2", "dprime"]
 
 
 def _describe(error: pydantic.ValidationError) -> str:
