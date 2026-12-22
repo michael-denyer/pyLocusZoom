@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `GenomeWideStyle` rejects an infinite `point_size`, `point_edge_width` or `y_headroom` by that name. It was accepted, and matplotlib then failed with an error that did not name the field.
+
 ## [5.7.0] - 2026-12-22
 
 ### Added
