@@ -105,9 +105,9 @@ class RegionConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    chrom: Union[int, str] = Field(..., description="Chromosome number or name")
-    start: int = Field(..., ge=1, description="Start position (bp)")
-    end: int = Field(..., gt=0, description="End position (bp)")
+    chrom: Union[int, str]
+    start: int = Field(..., ge=1)
+    end: int = Field(..., gt=0)
 
     @field_validator("chrom")
     @classmethod
@@ -144,12 +144,10 @@ class ColumnConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    chrom_col: Optional[str] = Field(
-        default=Canonical.CHROM, description="Chromosome column name"
-    )
-    pos_col: str = Field(default=Canonical.POS, description="Position column name")
-    p_col: str = Field(default=Canonical.P, description="P-value column name")
-    rs_col: str = Field(default=Canonical.RS, description="SNP ID column name")
+    chrom_col: Optional[str] = Canonical.CHROM
+    pos_col: str = Canonical.POS
+    p_col: str = Canonical.P
+    rs_col: str = Canonical.RS
 
 
 class DisplayConfig(_Config):
@@ -168,19 +166,11 @@ class DisplayConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    snp_labels: bool = Field(default=True, description="Show SNP labels")
-    label_top_n: Optional[int] = Field(
-        default=None, ge=0, description="Number of top SNPs to label"
-    )
-    show_recombination: bool = Field(
-        default=True, description="Show recombination overlay"
-    )
-    auto_genes: Optional[bool] = Field(
-        default=None, description="Fetch the gene track; None inherits the plotter"
-    )
-    figsize: Tuple[FiniteFloat, FiniteFloat] = Field(
-        default=(12.0, 8.0), description="Figure size (width, height)"
-    )
+    snp_labels: bool = True
+    label_top_n: Optional[int] = Field(default=None, ge=0)
+    show_recombination: bool = True
+    auto_genes: Optional[bool] = None
+    figsize: Tuple[FiniteFloat, FiniteFloat] = (12.0, 8.0)
 
     def with_defaults(self, *, label_top_n: int, auto_genes: bool) -> "DisplayConfig":
         """Return a copy with the unset fields filled from the caller's defaults.
@@ -217,13 +207,9 @@ class LDConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    lead_pos: Optional[int] = Field(default=None, ge=1, description="Lead SNP position")
-    ld_reference_file: Optional[str] = Field(
-        default=None, description="PLINK binary fileset path"
-    )
-    ld_col: Optional[str] = Field(
-        default=None, description="Pre-computed LD column name"
-    )
+    lead_pos: Optional[int] = Field(default=None, ge=1)
+    ld_reference_file: Optional[str] = None
+    ld_col: Optional[str] = None
 
     @model_validator(mode="after")
     def validate_ld_config(self) -> "LDConfig":
@@ -263,15 +249,9 @@ class LiftoverConfig(_Config):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    lifter: Optional[CoordinateLifter] = Field(
-        default=None, description="Coordinate lifter"
-    )
-    chain_path: Optional[Union[str, os.PathLike]] = Field(
-        default=None, description="UCSC chain file"
-    )
-    lift_recombination: bool = Field(
-        default=False, description="Lift the recombination maps too"
-    )
+    lifter: Optional[CoordinateLifter] = None
+    chain_path: Optional[Union[str, os.PathLike]] = None
+    lift_recombination: bool = False
 
     @model_validator(mode="after")
     def validate_one_source(self) -> "LiftoverConfig":
@@ -316,14 +296,10 @@ class EqtlInput(_Config):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    data: Frame = Field(..., description="eQTL results")
-    gene: Optional[str] = Field(default=None, description="Gene to keep")
-    threshold: PValueThreshold = Field(
-        default=DEFAULT_EQTL_THRESHOLD, description="eQTL significance line"
-    )
-    chrom_col: Optional[str] = Field(
-        default=Canonical.CHROM, description="Chromosome column name"
-    )
+    data: Frame
+    gene: Optional[str] = None
+    threshold: PValueThreshold = DEFAULT_EQTL_THRESHOLD
+    chrom_col: Optional[str] = Canonical.CHROM
 
 
 class FinemappingInput(_Config):
@@ -340,11 +316,9 @@ class FinemappingInput(_Config):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    data: Frame = Field(..., description="Fine-mapping results")
-    cs_col: Optional[str] = Field(default="cs", description="Credible-set column")
-    chrom_col: Optional[str] = Field(
-        default=Canonical.CHROM, description="Chromosome column name"
-    )
+    data: Frame
+    cs_col: Optional[str] = "cs"
+    chrom_col: Optional[str] = Canonical.CHROM
 
 
 class LDHeatmapInput(_Config):
@@ -360,17 +334,10 @@ class LDHeatmapInput(_Config):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    matrix: Frame = Field(..., description="LD matrix")
-    snp_ids: Annotated[List[str], BeforeValidator(ordered_snp_ids)] = Field(
-        ..., description="SNP IDs in matrix row order"
-    )
-    height: float = Field(
-        default=0.25,
-        gt=0,
-        allow_inf_nan=False,
-        description="Height as a fraction of the association panel",
-    )
-    metric: LDMetric = Field(default="r2", description="LD metric label")
+    matrix: Frame
+    snp_ids: Annotated[List[str], BeforeValidator(ordered_snp_ids)]
+    height: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    metric: LDMetric = "r2"
 
 
 class PanelInputs(_Config):
@@ -396,16 +363,12 @@ class PanelInputs(_Config):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    genes_df: Optional[Frame] = Field(default=None, description="Gene annotations")
-    exons_df: Optional[Frame] = Field(default=None, description="Exon annotations")
-    recomb_df: Optional[Frame] = Field(default=None, description="Recombination rates")
-    eqtl: Optional[EqtlInput] = Field(default=None, description="eQTL panel")
-    finemapping: Optional[FinemappingInput] = Field(
-        default=None, description="Fine-mapping panel"
-    )
-    ld_heatmap: Optional[LDHeatmapInput] = Field(
-        default=None, description="LD heatmap panel"
-    )
+    genes_df: Optional[Frame] = None
+    exons_df: Optional[Frame] = None
+    recomb_df: Optional[Frame] = None
+    eqtl: Optional[EqtlInput] = None
+    finemapping: Optional[FinemappingInput] = None
+    ld_heatmap: Optional[LDHeatmapInput] = None
 
 
 def _require_lead(ld: LDConfig, where: str) -> None:
@@ -477,16 +440,10 @@ class StackedPlotConfig(PlotConfig):
         ld_reference_files: List of PLINK filesets (one per panel).
     """
 
-    n_panels: int = Field(..., ge=1, description="Number of association panels")
-    lead_positions: Optional[List[Annotated[int, Field(ge=1)]]] = Field(
-        default=None, description="Lead SNP positions (one per panel)"
-    )
-    panel_labels: Optional[List[str]] = Field(
-        default=None, description="Panel labels (one per panel)"
-    )
-    ld_reference_files: Optional[List[str]] = Field(
-        default=None, description="PLINK filesets (one per panel)"
-    )
+    n_panels: int = Field(..., ge=1)
+    lead_positions: Optional[List[Annotated[int, Field(ge=1)]]] = None
+    panel_labels: Optional[List[str]] = None
+    ld_reference_files: Optional[List[str]] = None
 
     @field_validator("lead_positions", "panel_labels", "ld_reference_files")
     @classmethod
@@ -545,17 +502,11 @@ class GenomeWideConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    chrom_col: str = Field(
-        default=Canonical.CHROM, description="Chromosome column name"
-    )
-    pos_col: str = Field(default=Canonical.POS, description="Position column name")
-    p_col: str = Field(default=Canonical.P, description="P-value column name")
-    custom_chrom_order: Optional[List[str]] = Field(
-        default=None, description="Chromosome order overriding the species"
-    )
-    weight_col: Optional[str] = Field(
-        default=None, description="Column of tests each row stands for in a QQ"
-    )
+    chrom_col: str = Canonical.CHROM
+    pos_col: str = Canonical.POS
+    p_col: str = Canonical.P
+    custom_chrom_order: Optional[List[str]] = None
+    weight_col: Optional[str] = None
 
     @field_validator("custom_chrom_order")
     @classmethod
@@ -643,67 +594,24 @@ class GenomeWideStyle(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    palette: Optional[Tuple[str, ...]] = Field(
-        default=None, description="Colours cycled over chromosomes"
-    )
-    point_size: Optional[float] = Field(
-        default=None, gt=0, allow_inf_nan=False, description="Marker area"
-    )
-    point_alpha: Optional[float] = Field(
-        default=None, gt=0, le=1, description="Marker opacity"
-    )
-    title_fontsize: PositiveFontSize = Field(
-        default=14, description="Figure title size"
-    )
-    panel_title_fontsize: Optional[PositiveFontSize] = Field(
-        default=None, description="Panel title size"
-    )
-    axis_label_fontsize: Optional[PositiveFontSize] = Field(
-        default=None, description="Axis label size"
-    )
-    tick_label_fontsize: Optional[PositiveFontSize] = Field(
-        default=None, description="Tick label size"
-    )
-    tick_step: int = Field(default=1, ge=1, description="Label every n-th tick")
-    tick_rotation: Optional[int] = Field(
-        default=None, description="Chromosome tick label rotation"
-    )
-    chrom_gap: int = Field(
-        default=CHROMOSOME_GAP, ge=0, description="Gap between chromosomes (bp)"
-    )
-    line_style: Literal["-", "--", ":", "-."] = Field(
-        default="--", description="Threshold line and QQ diagonal style"
-    )
-    line_width: float = Field(
-        default=1.0,
-        gt=0,
-        allow_inf_nan=False,
-        description="Threshold line and QQ diagonal width",
-    )
-    title_fontweight: Literal["bold", "normal"] = Field(
-        default="bold", description="Figure and panel title weight"
-    )
-    point_edge_width: Optional[float] = Field(
-        default=None, ge=0, allow_inf_nan=False, description="Marker outline width"
-    )
-    y_headroom: float = Field(
-        default=0.1,
-        ge=0,
-        allow_inf_nan=False,
-        description="Manhattan space above the top point or line",
-    )
-    manhattan_qq_width_ratio: float = Field(
-        default=2.5,
-        gt=0,
-        allow_inf_nan=False,
-        description="Manhattan panel width over QQ panel width",
-    )
-    show_threshold_legend: bool = Field(
-        default=True, description="Key to the threshold lines on Manhattan panels"
-    )
-    panel_label_position: Literal["inside", "above"] = Field(
-        default="inside", description="Stacked panel labels in the corner or above"
-    )
+    palette: Optional[Tuple[str, ...]] = None
+    point_size: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    point_alpha: Optional[float] = Field(default=None, gt=0, le=1)
+    title_fontsize: PositiveFontSize = 14
+    panel_title_fontsize: Optional[PositiveFontSize] = None
+    axis_label_fontsize: Optional[PositiveFontSize] = None
+    tick_label_fontsize: Optional[PositiveFontSize] = None
+    tick_step: int = Field(default=1, ge=1)
+    tick_rotation: Optional[int] = None
+    chrom_gap: int = Field(default=CHROMOSOME_GAP, ge=0)
+    line_style: Literal["-", "--", ":", "-."] = "--"
+    line_width: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    title_fontweight: Literal["bold", "normal"] = "bold"
+    point_edge_width: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    y_headroom: float = Field(default=0.1, ge=0, allow_inf_nan=False)
+    manhattan_qq_width_ratio: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    show_threshold_legend: bool = True
+    panel_label_position: Literal["inside", "above"] = "inside"
 
     @field_validator("palette", mode="before")
     @classmethod
@@ -743,31 +651,19 @@ class ColocConfig(_Config):
 
     model_config = ConfigDict(frozen=True)
 
-    gwas_p_col: str = Field(default="p_gwas", description="GWAS p-value column")
-    eqtl_p_col: str = Field(default="p_eqtl", description="eQTL p-value column")
-    chrom_col: Optional[str] = Field(
-        default=Canonical.CHROM, description="Shared chromosome column"
-    )
-    pos_col: str = Field(default=Canonical.POS, description="Position column")
-    rs_col: Optional[str] = Field(default=Canonical.RS, description="SNP ID column")
-    ld_col: Optional[str] = Field(default=None, description="Pre-computed LD column")
-    lead_snp: Optional[str] = Field(default=None, description="Lead SNP ID")
-    show_correlation: bool = Field(default=True, description="Show Pearson correlation")
-    color_by_effect: bool = Field(
-        default=False, description="Color by effect agreement"
-    )
-    gwas_effect_col: Optional[str] = Field(
-        default=None, description="GWAS effect column"
-    )
-    eqtl_effect_col: Optional[str] = Field(
-        default=None, description="eQTL effect column"
-    )
-    h4_posterior: Optional[float] = Field(
-        default=None, ge=0, le=1, description="COLOC H4 PP"
-    )
-    figsize: Tuple[FiniteFloat, FiniteFloat] = Field(
-        default=(8.0, 8.0), description="Figure size"
-    )
+    gwas_p_col: str = "p_gwas"
+    eqtl_p_col: str = "p_eqtl"
+    chrom_col: Optional[str] = Canonical.CHROM
+    pos_col: str = Canonical.POS
+    rs_col: Optional[str] = Canonical.RS
+    ld_col: Optional[str] = None
+    lead_snp: Optional[str] = None
+    show_correlation: bool = True
+    color_by_effect: bool = False
+    gwas_effect_col: Optional[str] = None
+    eqtl_effect_col: Optional[str] = None
+    h4_posterior: Optional[float] = Field(default=None, ge=0, le=1)
+    figsize: Tuple[FiniteFloat, FiniteFloat] = (8.0, 8.0)
 
     @model_validator(mode="after")
     def validate_effect_coloring(self) -> "ColocConfig":
