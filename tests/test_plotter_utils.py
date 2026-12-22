@@ -52,6 +52,28 @@ def test_line_threshold_must_be_a_real_probability(value):
             lambda df: ManhattanPlotter().plot_manhattan_qq(df, suggestive_threshold=0),
         ),
         (
+            "suggestive_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan(df, suggestive_threshold=2),
+        ),
+        (
+            "suggestive_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan(
+                df, category_col="chr", suggestive_threshold=np.nan
+            ),
+        ),
+        (
+            "suggestive_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan_stacked(
+                [df, df], suggestive_threshold=True
+            ),
+        ),
+        (
+            "suggestive_threshold",
+            lambda df: ManhattanPlotter().plot_manhattan_qq_stacked(
+                [df, df], suggestive_threshold="p"
+            ),
+        ),
+        (
             "top_threshold",
             lambda df: MiamiPlotter().plot_miami(df, df, top_threshold=0),
         ),

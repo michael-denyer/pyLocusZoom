@@ -34,8 +34,10 @@ Vocabulary:
   not a format.
 """
 
+import html
 import json
 import math
+import re
 from typing import NamedTuple, Optional
 
 from matplotlib.colors import to_hex
@@ -282,6 +284,15 @@ class MatplotlibProbe:
         """The title of every colour scale on the figure."""
         return [ax.get_ylabel() for ax in fig.axes if hasattr(ax, "_colorbar")]
 
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        panels = self.panels(fig)
+        return [
+            *(ax.get_title() for ax in panels if ax.get_title()),
+            *(text.get_text() for ax in panels for text in ax.texts),
+            *(text.get_text() for text in fig.texts),
+        ]
+
     def font_sizes(self, fig):
         """Point sizes of the figure title, panel titles, axis labels and ticks."""
         panels = self.panels(fig)
@@ -366,8 +377,6 @@ class PlotlyProbe:
 
     def hover_fields(self, fig, panel=0):
         """The distinct tooltip layouts of one panel's traces."""
-        import re
-
         xref = self._xref(fig, panel)
         layouts = set()
         for trace in fig.data:
@@ -575,6 +584,11 @@ class PlotlyProbe:
             if trace.type == "heatmap" and trace.showscale
         ]
 
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        texts = [*(a.text for a in fig.layout.annotations), fig.layout.title.text]
+        return [html.unescape(re.sub(r"</?[bi]>", "", text)) for text in texts if text]
+
     def font_sizes(self, fig):
         """Point sizes of the figure title, panel titles, axis labels and ticks."""
         layout = fig.layout
@@ -639,8 +653,6 @@ class BokehProbe:
 
     def hover_values(self, fig):
         """Every value a hover tooltip can show, as strings."""
-        import re
-
         from bokeh.models import GlyphRenderer, HoverTool
 
         values = set()
@@ -661,8 +673,6 @@ class BokehProbe:
 
     def hover_fields(self, fig, panel=0):
         """The distinct tooltip layouts of one panel's hover tools."""
-        import re
-
         from bokeh.models import HoverTool
 
         return {
@@ -891,6 +901,17 @@ class BokehProbe:
             for plot in self.panels(fig)
             for bar in plot.right
             if isinstance(bar, ColorBar)
+        ]
+
+    def texts(self, fig):
+        """Panel titles in panel order, panel labels, figure title and footer."""
+        from bokeh.models import Div, Label
+
+        plots = self.panels(fig)
+        return [
+            *(plot.title.text for plot in plots if plot.title.text),
+            *(label.text for plot in plots for label in plot.select({"type": Label})),
+            *(html.unescape(div.text) for div in fig.select({"type": Div})),
         ]
 
     def font_sizes(self, fig):

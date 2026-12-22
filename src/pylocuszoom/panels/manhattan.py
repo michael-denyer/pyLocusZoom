@@ -240,6 +240,7 @@ def stacked_manhattan_specs(
     prepared: Sequence[PreparedManhattan],
     *,
     significance_threshold: Optional[float],
+    suggestive_threshold: Optional[float],
     panel_labels: Optional[Sequence[str]],
     style: GenomeWideStyle = GenomeWideStyle(),
 ) -> List[ManhattanPanelSpec]:
@@ -251,6 +252,7 @@ def stacked_manhattan_specs(
     Args:
         prepared: Values from ``prepare_genomewide_frames``, top to bottom.
         significance_threshold: P-value for the significance line, or None.
+        suggestive_threshold: P-value for the suggestive line, or None.
         panel_labels: Label per panel, or None. ``style.panel_label_position``
             puts each in its panel's corner or makes it the panel's title.
         style: Caller styling, shared by every panel.
@@ -273,6 +275,7 @@ def stacked_manhattan_specs(
         ManhattanPanelSpec(
             value,
             significance_threshold=significance_threshold,
+            suggestive_threshold=suggestive_threshold,
             y_label_fontsize=10,
             x_label="Chromosome" if index == n_panels - 1 else None,
             title=label if above else None,

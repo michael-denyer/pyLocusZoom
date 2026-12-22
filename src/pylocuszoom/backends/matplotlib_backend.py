@@ -352,9 +352,25 @@ class MatplotlibBackend:
         fig.suptitle(title, fontsize=fontsize, fontweight=fontweight)
 
     def set_footer(self, fig: Figure, text: str, fontsize: int = 10) -> None:
-        """Raise the panels by one text line and write the footer beneath."""
+        """Raise the panels clear of one text line and write the footer in it.
+
+        Raises:
+            ValidationError: If the figure is too short for the x labels and
+                the footer.
+        """
         line = 2 * fontsize / 72 / fig.get_figheight()
         fig.subplots_adjust(bottom=fig.subplotpars.bottom + line)
+        # Slanted category labels can hang below the margin just set.
+        lowest = min(cast(Bbox, ax.get_tightbbox()).y0 for ax in fig.axes)
+        overlap = line - lowest / fig.bbox.height
+        if overlap > 0:
+            bottom = fig.subplotpars.bottom + overlap
+            if bottom >= fig.subplotpars.top:
+                raise ValidationError(
+                    f"A figure {fig.get_figheight():g} in tall has no room for "
+                    "its x labels above the footer; pass a taller figsize"
+                )
+            fig.subplots_adjust(bottom=bottom)
         fig.text(
             0.5,
             0.005,

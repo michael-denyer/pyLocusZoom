@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `plot_manhattan`, `plot_manhattan_stacked` and `plot_manhattan_qq_stacked` take `suggestive_threshold` and `footer`, as `plot_manhattan_qq` does. A categorical `plot_manhattan` takes both too.
+- `plot_manhattan_qq_stacked` takes `lambda_gc`, a sequence with one inflation factor per DataFrame. A `None` or NaN entry computes that panel's value. A single number or a sequence of another length raises `ValidationError`.
+
 ### Changed
 
 - The liftover of a recombination map is a separate internal function with its own tests, including inversions, strand flips and positions that do not lift. `get_recombination_rate_for_region` returns the same rates as before.
@@ -17,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lifting a recombination map that has a header and no rows no longer emits a pandas deprecation warning.
 - The error for a recombination map with no lifted position names the chromosome `chr1` when it is given as `chr1`. It said `chrchr1`.
 - `GenomeWideStyle` rejects an infinite `manhattan_qq_width_ratio` by that name. It was accepted, and the plot then failed with an error about `width_ratios`.
+- The `footer` of `plot_manhattan_qq` no longer overlaps tall x labels on matplotlib or plotly, such as rotated chromosome labels in a large font. Both backends now raise the panels until the labels clear it. matplotlib raises `ValidationError` for a figure too short to hold both. At the default size and style the figure does not change.
 
 ## [5.6.2] - 2026-12-22
 
