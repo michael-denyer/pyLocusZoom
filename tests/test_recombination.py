@@ -14,12 +14,16 @@ from pylocuszoom.exceptions import (
     RecombinationMapNotFound,
     ValidationError,
 )
+from pylocuszoom.genome_build import GENOME_BUILDS
 from pylocuszoom.recombination import (
+    _lift_map,
     get_default_data_dir,
     get_recombination_rate_for_region,
     load_recombination_map,
 )
 from tests.conftest import write_canine_map_set
+
+NAN = float("nan")
 
 
 class TestGetDefaultDataDir:
@@ -489,3 +493,192 @@ def test_lifted_rate_does_not_bridge_an_inversion_boundary(tmp_path):
     assert steps["rate"].iloc[:2].tolist() == [1, 1]
     assert steps["rate"].iloc[2:4].isna().all()
     assert steps["rate"].iloc[4:].tolist() == [7, 7]
+
+
+class TestLiftMap:
+    """Which intervals of a map stay known after a lift, and at what rate.
+
+    MAP says the rate is 1 over 100-200, 3 over 200-300 and 7 over 300-400. Each
+    expected dict gives, by target position, the rate of the interval starting
+    there, or NAN if unknown. The last position keeps its row's source rate.
+    """
+
+    MAP = {100: 1.0, 200: 3.0, 300: 7.0, 400: 9.0}
+    FORWARD = {
+        100: (1100, "+"),
+        200: (1200, "+"),
+        300: (1300, "+"),
+        400: (1400, "+"),
+    }
+    INVERTED = {
+        100: (1400, "-"),
+        200: (1300, "-"),
+        300: (1200, "-"),
+        400: (1100, "-"),
+    }
+
+    class TableLifter:
+        """Serves ``{1-based source: (1-based target, strand)}`` on any chromosome."""
+
+        def __init__(self, hits):
+            self._hits = hits
+
+        def convert_coordinate(self, chrom, pos):
+            if pos + 1 not in self._hits:
+                return []
+            target, strand = self._hits[pos + 1]
+            return [(chrom, target - 1, strand, 1)]
+
+    @classmethod
+    def lift(cls, rates, hits):
+        df = pd.DataFrame({"pos": list(rates), "rate": list(rates.values())})
+        return _lift_map(df, cls.TableLifter(hits), 1, None)
+
+    @staticmethod
+    def assert_rates(lifted, expected):
+        assert lifted["pos"].tolist() == list(expected)
+        assert lifted["rate"].tolist() == pytest.approx(
+            list(expected.values()), nan_ok=True
+        )
+
+    def test_forward_neighbours_keep_their_rates(self):
+        self.assert_rates(
+            self.lift(self.MAP, self.FORWARD), {1100: 1, 1200: 3, 1300: 7, 1400: 9}
+        )
+
+    def test_an_inverted_interval_takes_the_rate_of_its_right_endpoint(self):
+        # 1100-1200 is source 300-400, whose rate sits on 300, now at 1200.
+        self.assert_rates(
+            self.lift(self.MAP, self.INVERTED), {1100: 7, 1200: 3, 1300: 1, 1400: 1}
+        )
+
+    def test_an_inversion_between_forward_flanks_keeps_only_its_own_interval(self):
+        hits = {
+            100: (1100, "+"),
+            200: (1300, "-"),
+            300: (1200, "-"),
+            400: (1400, "+"),
+        }
+        self.assert_rates(
+            self.lift(self.MAP, hits), {1100: NAN, 1200: 3, 1300: NAN, 1400: 9}
+        )
+
+    @pytest.mark.parametrize(
+        ("left", "right"),
+        [((1100, "+"), (1200, "-")), ((1100, "-"), (1200, "+"))],
+        ids=["forward-then-reverse", "reverse-then-forward"],
+    )
+    @pytest.mark.parametrize("source_order", [[100, 200], [200, 100]])
+    def test_neighbours_on_different_strands_bound_no_known_interval(
+        self, left, right, source_order
+    ):
+        lifted = self.lift(
+            {100: 1.0, 200: 3.0}, dict(zip(source_order, (left, right), strict=True))
+        )
+        assert lifted["pos"].tolist() == [1100, 1200]
+        assert pd.isna(lifted["rate"].iloc[0])
+
+    @pytest.mark.parametrize(
+        ("hits", "expected"),
+        [
+            ({100: (1200, "+"), 200: (1100, "+")}, {1100: NAN, 1200: 1}),
+            ({100: (1100, "-"), 200: (1200, "-")}, {1100: NAN, 1200: 3}),
+        ],
+        ids=["forward-strand-swapped", "reverse-strand-not-swapped"],
+    )
+    def test_an_order_the_strand_contradicts_bounds_no_known_interval(
+        self, hits, expected
+    ):
+        self.assert_rates(self.lift({100: 1.0, 200: 3.0}, hits), expected)
+
+    @pytest.mark.parametrize(
+        ("hits", "expected"),
+        [
+            (FORWARD, {1100: NAN, 1300: 7, 1400: 9}),
+            (INVERTED, {1100: 7, 1200: NAN, 1400: 1}),
+        ],
+        ids=["forward", "inverted"],
+    )
+    def test_a_middle_row_that_does_not_lift_leaves_its_span_unknown(
+        self, hits, expected
+    ):
+        hits = {source: hit for source, hit in hits.items() if source != 200}
+        self.assert_rates(self.lift(self.MAP, hits), expected)
+
+    @pytest.mark.parametrize(
+        ("hits", "expected"),
+        [
+            ({100: (1100, "+"), 200: (1200, "+")}, {1100: 1, 1200: 3}),
+            ({100: (1200, "-"), 200: (1100, "-")}, {1100: 1, 1200: 1}),
+            ({300: (1300, "+")}, {1300: 7}),
+            ({300: (1300, "-")}, {1300: 7}),
+        ],
+        ids=["forward", "inverted", "single-forward", "single-reverse"],
+    )
+    def test_the_last_row_keeps_the_rate_it_had(self, hits, expected):
+        self.assert_rates(self.lift(self.MAP, hits), expected)
+
+    @pytest.mark.parametrize(
+        ("hits", "expected"),
+        [
+            (FORWARD, {1100: 1, 1200: 3, 1300: 7, 1400: 9}),
+            (INVERTED, {1100: 7, 1200: 3, 1300: 1, 1400: 1}),
+        ],
+        ids=["forward", "inverted"],
+    )
+    def test_neither_row_order_nor_index_matters(self, hits, expected):
+        """A loaded map keeps file order, with index gaps where pos was missing."""
+        df = pd.DataFrame(
+            {"pos": [300, 100, 400, 200], "rate": [7.0, 1.0, 9.0, 3.0]},
+            index=[0, 2, 3, 7],
+        )
+        before = df.copy()
+
+        self.assert_rates(_lift_map(df, self.TableLifter(hits), 1, None), expected)
+
+        pd.testing.assert_frame_equal(df, before)
+
+    @pytest.mark.parametrize(
+        ("hits", "expected"),
+        [
+            (FORWARD, {1100: 1, 1200: NAN, 1300: 7, 1400: 9}),
+            (INVERTED, {1100: 7, 1200: NAN, 1300: 1, 1400: 1}),
+        ],
+        ids=["forward", "inverted"],
+    )
+    def test_a_missing_source_rate_stays_with_its_interval(self, hits, expected):
+        self.assert_rates(self.lift({**self.MAP, 200: NAN}, hits), expected)
+
+    def test_a_map_with_no_lifted_position_is_an_error_that_counts_them(self):
+        with pytest.raises(
+            ValidationError,
+            match="none of the 4 positions in the chr1 recombination map: 4 unmapped",
+        ):
+            self.lift(self.MAP, {})
+
+    @pytest.mark.parametrize(
+        ("chain_chrom", "reason"),
+        [("chr1", "1 unmapped"), ("chr2", "chr1 is unknown to the liftover chain")],
+    )
+    def test_a_prefixed_chromosome_is_named_once_in_the_error(
+        self, chain_chrom, reason
+    ):
+        df = pd.DataFrame({"pos": [100], "rate": [1.0]})
+        lifter = InMemoryLifter({(chain_chrom, 0): 0})
+
+        with pytest.raises(
+            ValidationError, match=f"in the chr1 recombination map: {reason}"
+        ):
+            _lift_map(df, lifter, "chr1", None)
+
+    def test_an_empty_map_lifts_to_an_empty_map(self, recwarn):
+        assert self.lift({}, {}).empty
+        assert list(recwarn) == []
+
+    def test_the_build_names_the_chromosome_for_the_chain(self):
+        df = pd.DataFrame({"pos": [100], "rate": [1.0]})
+        lifter = InMemoryLifter({("chrX", 99): 1099})
+
+        lifted = _lift_map(df, lifter, 39, GENOME_BUILDS["canfam3"])
+
+        self.assert_rates(lifted, {1100: 1})
