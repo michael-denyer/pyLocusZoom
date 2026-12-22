@@ -425,6 +425,14 @@ class TestOverlapCoordinateContract:
             gwas, eqtl, gwas_chrom_col="chromosome", eqtl_chrom_col="CHROM"
         ).empty
 
+    @pytest.mark.parametrize("duplicated", ["gwas", "eqtl"])
+    def test_duplicate_chromosome_columns_are_rejected(self, duplicated):
+        frame = pd.DataFrame({"chr": [1], "pos": [1000], "p_value": [1e-8]})
+        frames = {"gwas": frame, "eqtl": frame}
+        frames[duplicated] = frame[["chr", "chr", "pos", "p_value"]]
+        with pytest.raises(EQTLValidationError, match=r"duplicate columns \['chr'\]"):
+            calculate_colocalization_overlap(frames["gwas"], frames["eqtl"])
+
 
 @pytest.mark.parametrize(
     "position",

@@ -41,8 +41,10 @@ visualization concepts the library renders. Settled decisions live in
   engine: a frozen contract that declares each column once (domain, presence,
   nulls, bounds) and orders pairs of columns, run in fixed order with every
   fault accumulated. Per-family `error_class`.
-- **`spec(family, tier)`** (`schemas.py`) — the one table of family contracts,
-  strict at `Tier.LOAD` and permissive at `Tier.PLOT`.
+- **Family contracts** (`schemas.py`) — the `ColumnSpec`s of each DataFrame
+  family, in two tiers: strict for a file a loader parsed (such as `EQTL_LOAD`
+  and `gwas_load_spec`), more permissive for a frame the caller assembled (such
+  as `GENES_PLOT` and `gwas_plot_spec`).
 - **`prepare_pvalue_data`** (`_data.py`) — the p-value intake owner: filters
   invalid p-values and produces `neglog10p`, with `allow_zero` distinguishing the
   Manhattan convention (0 allowed, clipped) from the strict eQTL `(0, 1]` domain.

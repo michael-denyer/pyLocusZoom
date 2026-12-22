@@ -642,7 +642,9 @@ class GenomeWideStyle(_Config):
     palette: Optional[Tuple[str, ...]] = Field(
         default=None, description="Colours cycled over chromosomes"
     )
-    point_size: Optional[float] = Field(default=None, gt=0, description="Marker area")
+    point_size: Optional[float] = Field(
+        default=None, gt=0, allow_inf_nan=False, description="Marker area"
+    )
     point_alpha: Optional[float] = Field(
         default=None, gt=0, le=1, description="Marker opacity"
     )
@@ -675,10 +677,13 @@ class GenomeWideStyle(_Config):
         default="bold", description="Figure and panel title weight"
     )
     point_edge_width: Optional[float] = Field(
-        default=None, ge=0, description="Marker outline width"
+        default=None, ge=0, allow_inf_nan=False, description="Marker outline width"
     )
     y_headroom: float = Field(
-        default=0.1, ge=0, description="Manhattan space above the top point or line"
+        default=0.1,
+        ge=0,
+        allow_inf_nan=False,
+        description="Manhattan space above the top point or line",
     )
     manhattan_qq_width_ratio: float = Field(
         default=2.5,

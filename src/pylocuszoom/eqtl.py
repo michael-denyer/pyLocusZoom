@@ -162,7 +162,11 @@ def _overlap_coordinates(
         df,
         ColumnSpec(
             name="eQTL DataFrame",
-            columns=(Column(pos_col), Column(p_col, "numeric")),
+            columns=(
+                Column(pos_col),
+                Column(p_col, "numeric"),
+                Column(chrom_col, required=False),
+            ),
             error_class=EQTLValidationError,
         ),
     )
