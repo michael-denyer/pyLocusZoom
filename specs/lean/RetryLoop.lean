@@ -18,10 +18,10 @@ Modelling choices
   guard `if max_retries < 1` rejects them.
 * `retry_delay` is a Python float. The guard `if retry_delay < 0` reads only its sign,
   so the model passes it as an `Int` and uses nothing else about it.
-* `runLoop` is the loop alone, from `delay = retry_delay` on, without the guard. Its theorems hold
-  for every `max_retries`. `_with_retries` is the guard followed by `runLoop`. The
-  callers report `max_retries` as the attempt count, which is right only because the
-  guard rejects `max_retries < 1`.
+* `runLoop` is the loop alone, from `delay = retry_delay` on, without the guard.
+  `_with_retries` is the guard followed by `runLoop`. The callers report
+  `max_retries` as the attempt count, which is right only because the guard
+  rejects `max_retries < 1` (`retryable_raise_exhausts`).
 * `attempt_number` is an `Int` (Python int, unbounded, compared with
   `max_retries`).
 * `delay` is a Python float that starts at `retry_delay` and is doubled. The
