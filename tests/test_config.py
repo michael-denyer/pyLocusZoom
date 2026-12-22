@@ -796,16 +796,6 @@ class TestPanelInputs:
                 matrix=pd.DataFrame([[1.0]]), snp_ids=["a"], height=float("inf")
             )
 
-
-@pytest.mark.parametrize("config", [DisplayConfig, ColocConfig])
-@pytest.mark.parametrize("side", [float("inf"), float("nan")])
-@pytest.mark.parametrize("position", [0, 1])
-def test_rejects_a_figsize_that_is_not_finite(config, side, position):
-    figsize = [8.0, 8.0]
-    figsize[position] = side
-    with pytest.raises(ValidationError, match=f"{config.__name__}: figsize"):
-        config(figsize=tuple(figsize))
-
     @pytest.mark.parametrize(
         ("model", "field", "value"),
         [
@@ -861,6 +851,16 @@ def test_rejects_a_figsize_that_is_not_finite(config, side, position):
 
         with pytest.raises(ValidationError, match="genes_df"):
             PanelInputs(genes_df=[1, 2, 3])
+
+
+@pytest.mark.parametrize("config", [DisplayConfig, ColocConfig])
+@pytest.mark.parametrize("side", [float("inf"), float("nan")])
+@pytest.mark.parametrize("position", [0, 1])
+def test_rejects_a_figsize_that_is_not_finite(config, side, position):
+    figsize = [8.0, 8.0]
+    figsize[position] = side
+    with pytest.raises(ValidationError, match=f"{config.__name__}: figsize"):
+        config(figsize=tuple(figsize))
 
 
 class TestUnknownFields:
