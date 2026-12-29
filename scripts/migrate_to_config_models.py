@@ -558,10 +558,6 @@ def rewrite_notebook(path: Path) -> None:
     migrate([path])
 
 
-def rewrite_markdown(path: Path) -> None:
-    migrate([path])
-
-
 if __name__ == "__main__":
     try:
         migrate([Path(arg) for arg in sys.argv[1:]])

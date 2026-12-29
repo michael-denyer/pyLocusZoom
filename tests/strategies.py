@@ -59,21 +59,6 @@ def pvalues(draw, allow_zero: bool = False, allow_one: bool = True) -> float:
     return draw(st.floats(min_value=min_val, max_value=max_val, allow_nan=False))
 
 
-@st.composite
-def ld_values(draw, allow_nan: bool = True) -> float:
-    """Generate valid LD R² values.
-
-    Args:
-        allow_nan: If True, can return NaN for missing LD.
-
-    Returns:
-        Float R² value in [0, 1] or NaN.
-    """
-    if allow_nan and draw(st.booleans()):
-        return float("nan")
-    return draw(st.floats(min_value=0.0, max_value=1.0, allow_nan=False))
-
-
 # =============================================================================
 # DataFrame Strategies
 # =============================================================================
@@ -136,51 +121,6 @@ def gwas_dataframes(
             "p_value": p_vals,
         }
     )
-
-
-@st.composite
-def gwas_dataframes_multichrom(
-    draw,
-    min_snps_per_chrom: int = 5,
-    max_snps_per_chrom: int = 50,
-    species: str = "canine",
-) -> pd.DataFrame:
-    """Generate GWAS DataFrames spanning multiple chromosomes.
-
-    Args:
-        min_snps_per_chrom: Minimum SNPs per chromosome.
-        max_snps_per_chrom: Maximum SNPs per chromosome.
-        species: Species for chromosome count.
-
-    Returns:
-        DataFrame with SNPs across multiple chromosomes.
-    """
-    max_chrom = {"canine": 38, "human": 22, "feline": 18}.get(species, 38)
-    n_chroms = draw(st.integers(min_value=2, max_value=min(5, max_chrom)))
-    selected_chroms = draw(
-        st.lists(
-            st.integers(min_value=1, max_value=max_chrom),
-            min_size=n_chroms,
-            max_size=n_chroms,
-            unique=True,
-        )
-    )
-
-    dfs = []
-    for chrom in selected_chroms:
-        chrom_df = draw(
-            gwas_dataframes(
-                min_snps=min_snps_per_chrom,
-                max_snps=max_snps_per_chrom,
-                chrom=chrom,
-            )
-        )
-        dfs.append(chrom_df)
-
-    result = pd.concat(dfs, ignore_index=True)
-    # Make rs IDs unique across chromosomes
-    result["rs"] = [f"rs{i}" for i in range(len(result))]
-    return result
 
 
 @st.composite

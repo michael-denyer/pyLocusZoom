@@ -611,15 +611,6 @@ class TestDownloadCanineRecombHeaderDetection:
     accept all plausible header variants (case-insensitive, optional '#').
     """
 
-    @staticmethod
-    def _make_tarball(tar_path: Path, filename: str, content: str) -> None:
-        """Create a minimal .tar.gz containing one chromosome map file."""
-        with tarfile.open(tar_path, "w:gz") as tar:
-            data = content.encode("utf-8")
-            info = tarfile.TarInfo(name=filename)
-            info.size = len(data)
-            tar.addfile(info, io.BytesIO(data))
-
     def _fake_download(self, filename: str, content: str):
         """Return a stream_file mock that writes our fake tarball."""
 
