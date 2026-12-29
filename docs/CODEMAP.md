@@ -6,8 +6,8 @@ Navigation between the architecture diagram and source code. Each component has 
 
 An arrow from one component to another means the first imports the second.
 Dotted arrows are protocol realisations, which need no import. The diagram
-shows the main imports, not every one: exceptions [5a] and logging [5b], for
-example, are imported by nearly every module.
+shows the main imports, not every one. It draws no arrows to exceptions [5a] or
+logging [5b], for example, because many modules import them.
 
 ```mermaid
 flowchart TB
