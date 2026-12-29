@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The contributor docs install the hooks with `prek install` and open the tutorial with `uv run --with notebook jupyter notebook`. The commands they gave, `uv run pre-commit install` and `uv run jupyter notebook`, failed on a clean checkout because neither tool is a dependency. ruff takes its Python version from `requires-python` instead of a separate setting that still said 3.10.
+
 ## [5.7.1] - 2026-12-22
 
 ### Changed

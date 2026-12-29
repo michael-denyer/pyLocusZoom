@@ -37,8 +37,8 @@ on the same files without moving anything aside. See
 An arrow from one component to another means the first calls the second, and
 every arrow between two modules is an import in `src/pylocuszoom`. The dotted
 arrows are protocol realisations, which Python checks structurally without an
-import. `exceptions.py`, `logging.py` and `config.py` are imported almost
-everywhere and are left out.
+import. `exceptions.py`, `logging.py` and `config.py` are left out, because many
+modules import them.
 
 ```mermaid
 graph TD
@@ -395,7 +395,7 @@ pyLocusZoom/
 │   │   └── ld_heatmap.py      # Standalone LD heatmap panel
 │   ├── backends/              # Pluggable rendering backends
 │   │   ├── __init__.py        # Backend registry (@register_backend, get_backend)
-│   │   ├── base.py            # PlotBackend protocol + optional capability protocols
+│   │   ├── base.py            # PlotBackend protocol and the optional SupportsSNPLabels
 │   │   ├── composition.py     # Legend, recombination-overlay and LD-heatmap composition above the seam
 │   │   ├── _coerce.py         # Coercions out of matplotlib's vocabulary, shared by plotly and bokeh
 │   │   ├── matplotlib_backend.py
