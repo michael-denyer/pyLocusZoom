@@ -222,11 +222,8 @@ class ManhattanPlotter:
             ... )
         """
         df = to_pandas(df)
-        significance_threshold = resolve_threshold(
-            significance_threshold, self.genomewide_threshold
-        )
-        suggestive_threshold = resolve_threshold(
-            suggestive_threshold, None, parameter="suggestive_threshold"
+        significance_threshold, suggestive_threshold = self._resolve_thresholds(
+            significance_threshold, suggestive_threshold
         )
 
         # Categorical Manhattan plot
@@ -259,6 +256,15 @@ class ManhattanPlotter:
         )
         return render_figure(
             self._backend, FigurePlan(panels=[panel], figsize=figsize, footer=footer)
+        )
+
+    def _resolve_thresholds(
+        self, significance: ThresholdArg, suggestive: Optional[float]
+    ) -> Tuple[Optional[float], Optional[float]]:
+        """Resolve one call's significance and suggestive thresholds."""
+        return (
+            resolve_threshold(significance, self.genomewide_threshold),
+            resolve_threshold(suggestive, None, parameter="suggestive_threshold"),
         )
 
     def _plot_manhattan_categorical(
@@ -394,11 +400,8 @@ class ManhattanPlotter:
             ... )
         """
         frames = [to_pandas(df) for df in gwas_dfs]
-        significance_threshold = resolve_threshold(
-            significance_threshold, self.genomewide_threshold
-        )
-        suggestive_threshold = resolve_threshold(
-            suggestive_threshold, None, parameter="suggestive_threshold"
+        significance_threshold, suggestive_threshold = self._resolve_thresholds(
+            significance_threshold, suggestive_threshold
         )
         n_gwas = len(frames)
         if n_gwas == 0:
@@ -482,11 +485,8 @@ class ManhattanPlotter:
             >>> fig.savefig("gwas_summary.png", dpi=150)
         """
         df = to_pandas(df)
-        significance_threshold = resolve_threshold(
-            significance_threshold, self.genomewide_threshold
-        )
-        suggestive_threshold = resolve_threshold(
-            suggestive_threshold, None, parameter="suggestive_threshold"
+        significance_threshold, suggestive_threshold = self._resolve_thresholds(
+            significance_threshold, suggestive_threshold
         )
         manhattan = prepare_genomewide_frames(
             [df], config, species=self.species, style=style
@@ -571,11 +571,8 @@ class ManhattanPlotter:
             ... )
         """
         frames = [to_pandas(df) for df in gwas_dfs]
-        significance_threshold = resolve_threshold(
-            significance_threshold, self.genomewide_threshold
-        )
-        suggestive_threshold = resolve_threshold(
-            suggestive_threshold, None, parameter="suggestive_threshold"
+        significance_threshold, suggestive_threshold = self._resolve_thresholds(
+            significance_threshold, suggestive_threshold
         )
         n_gwas = len(frames)
         if n_gwas == 0:
