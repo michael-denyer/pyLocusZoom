@@ -37,7 +37,7 @@ in `pyproject.toml`).
 5. Install the pre-commit hooks so lint/format/tests run automatically on `git commit`:
 
    ```bash
-   uv run pre-commit install
+   uv tool install prek && prek install
    ```
 
 6. Verify the setup:
@@ -61,7 +61,7 @@ The common development commands are:
 | `uv tool run ruff check src/ tests/` | Run ruff lint checks (no fixes). |
 | `uv tool run ruff format src/ tests/` | Apply ruff formatting. |
 | `uv tool run ruff format --check src/ tests/` | Verify formatting without changes (matches CI check). |
-| `uv run pre-commit run --all-files` | Run the full pre-commit suite against every file in the repo. |
+| `prek run --all-files` | Run every pre-commit hook against every file in the repo. |
 | `uv build` | Build the wheel and sdist via hatchling into `dist/`. |
 | `uv run python examples/generate_example_plots.py [scenario]` | Regenerate every example, or pass one name such as `miami`. Use `--help` to list scenarios. |
 | `scripts/example_diff.sh [--keep]` | Generate outside the checkout and compare exports with HEAD. Exit 1 means differences; exit 2 means failure. `--keep` accepts generated changes only when affected exports have no manual edits. |
@@ -195,7 +195,7 @@ For a concrete example, see `prepare_genomewide_frames` in
 
 | Hook | Purpose |
 |------|---------|
-| `pre-commit-hooks` v5.0.0 (check-yaml, check-toml, check-json, check-ast, check-merge-conflict, check-added-large-files, end-of-file-fixer, trailing-whitespace) | Generic hygiene checks |
+| `pre-commit-hooks` v6.0.0 (check-yaml, check-toml, check-json, check-ast, check-merge-conflict, check-added-large-files, end-of-file-fixer, trailing-whitespace) | Generic hygiene checks |
 | `ruff` v0.15.2 (`--fix --exit-non-zero-on-fix`) | Lint and auto-fix |
 | `ruff-format` v0.15.2 | Format |
 | `lychee` v0.23.0 | Markdown link checking (`lychee.toml`) |
@@ -207,6 +207,7 @@ For a concrete example, see `prepare_genomewide_frames` in
 | `no-gitignored-files` | Blocks staging of gitignored files |
 | `ty` 1.4.0 (`--error-on-warning`) | Type-checks `src/` in the project environment, all extras installed |
 | `pytest-cov` | Runs `uv run python -m pytest` on every Python change |
+| `gitleaks` v8.30.1 | Scans staged changes for secrets |
 | `actionlint` v1.7.12 | Lints `.github/workflows/` (runs shellcheck on `run:` steps when it is on `PATH`) |
 
 ## Branch Conventions

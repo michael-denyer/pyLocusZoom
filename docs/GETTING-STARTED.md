@@ -54,7 +54,7 @@ conda install -c bioconda pylocuszoom
 3. (Optional, contributors only) Install pre-commit hooks:
 
    ```bash
-   uv run pre-commit install
+   uv tool install prek && prek install
    ```
 
 ## First Run
@@ -87,7 +87,7 @@ fig.savefig("regional_plot.png", dpi=150)
 You can also explore the bundled Jupyter tutorial:
 
 ```bash
-uv run jupyter notebook examples/getting_started.ipynb
+uv run --with notebook jupyter notebook examples/getting_started.ipynb
 ```
 
 Or regenerate all example plots (useful to confirm the install works end-to-end):
@@ -105,7 +105,7 @@ The PNGs land in `examples/matplotlib/` and the interactive HTML files in `examp
 - **PLINK not found when computing LD** — Passing `ld_reference_file="genotypes"` requires PLINK 1.9 on your `PATH`, or an explicit `plink_path="/path/to/plink"`. If you already have LD values, pass them via the `ld_col` parameter instead and skip PLINK entirely.
 - **First canine plot is slow / appears to hang** — The first regional plot for a canine locus downloads ~50MB of recombination maps into the user cache. Subsequent plots are instant. You can pre-download via `pylocuszoom.recombination.ensure_recomb_maps()`.
 - **Missing SNP IDs error when using `ld_reference_file`** — LD computation joins on the `rs` column; ensure your GWAS DataFrame has an `rs` (or configured `rs_col`) column populated with SNP IDs matching the PLINK `.bim`.
-- **`npx: command not found` on `pre-commit install`** — Contributors only. Install Node.js 20+ (`brew install node` on macOS, `sudo apt install nodejs npm` on Debian/Ubuntu).
+- **`npx: command not found` on `git commit`** — Contributors only. Install Node.js 20+ (`brew install node` on macOS, `sudo apt install nodejs npm` on Debian/Ubuntu).
 
 ## Next Steps
 

@@ -25,7 +25,7 @@ The hook install step is required — without it, you will only discover lint,
 format, markdown, or mermaid failures in CI. We recommend [prek](https://github.com/j178/prek),
 a drop-in replacement for `pre-commit` written in Rust; it reads the same
 `.pre-commit-config.yaml` but installs and runs hooks dramatically faster. If
-you already use `pre-commit`, `uv run pre-commit install` still works. The
+you already have `pre-commit`, `pre-commit install` still works. The
 mermaid hooks shell out to `npx`, so you need Node.js 20+ on your PATH
 (`brew install node` on macOS). See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
 for the full dev setup.

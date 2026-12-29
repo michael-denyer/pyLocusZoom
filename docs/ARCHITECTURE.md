@@ -395,7 +395,7 @@ pyLocusZoom/
 │   │   └── ld_heatmap.py      # Standalone LD heatmap panel
 │   ├── backends/              # Pluggable rendering backends
 │   │   ├── __init__.py        # Backend registry (@register_backend, get_backend)
-│   │   ├── base.py            # PlotBackend protocol + optional capability protocols
+│   │   ├── base.py            # PlotBackend protocol and the optional SupportsSNPLabels
 │   │   ├── composition.py     # Legend, recombination-overlay and LD-heatmap composition above the seam
 │   │   ├── _coerce.py         # Coercions out of matplotlib's vocabulary, shared by plotly and bokeh
 │   │   ├── matplotlib_backend.py
