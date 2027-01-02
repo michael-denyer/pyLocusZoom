@@ -5,6 +5,7 @@ Defines the interface that matplotlib, plotly, and bokeh backends must implement
 
 from typing import (
     TYPE_CHECKING,
+    Annotated,
     Any,
     List,
     Literal,
@@ -12,6 +13,7 @@ from typing import (
     Protocol,
     Sequence,
     Tuple,
+    TypeVar,
     Union,
     runtime_checkable,
 )
@@ -21,6 +23,12 @@ import pandas as pd
 if TYPE_CHECKING:
     from .composition import LegendEntry
     from .hover import HoverData
+
+T = TypeVar("T")
+
+# An argument a backend may accept and not use, because its library has no
+# equivalent. A backend must use every other argument it is handed.
+Advisory = Annotated[T, "advisory"]
 
 
 @runtime_checkable
@@ -50,10 +58,11 @@ class PlotBackend(Protocol):
     All backends (matplotlib, plotly, bokeh) must implement these methods
     to enable consistent plotting across different rendering engines.
 
-    ``zorder`` is advisory. Matplotlib honours it; the interactive backends
-    accept it and draw in call order, because neither library orders glyphs by
-    a depth key. Legend content is composed above the seam and rendered by
-    ``add_legend``, so no drawing primitive takes a label.
+    A backend uses every argument it is handed, except one typed ``Advisory``.
+    ``zorder`` is advisory: matplotlib honours it, and the interactive backends
+    draw in call order, because neither library orders glyphs by a depth key.
+    Legend content is composed above the seam and rendered by ``add_legend``,
+    so no drawing primitive takes a label.
 
     Every drawing primitive returns ``None``. A caller draws onto a panel and
     reads the panel back from the figure; it does not collect artist handles.
@@ -92,16 +101,15 @@ class PlotBackend(Protocol):
 
     def finalize_layout(
         self,
-        fig: Any,
-        top: float = 0.95,
-        hspace: Optional[float] = 0.08,
+        fig: Advisory[Any],
+        top: Advisory[float] = 0.95,
+        hspace: Advisory[Optional[float]] = 0.08,
     ) -> None:
         """Finalize figure layout with margins and spacing.
 
-        Both fractions are advisory, in the same sense as ``zorder``: a backend
-        that lays panels out itself ignores them. The side and bottom margins
-        are not on the contract because no caller ever varied them; each
-        backend holds its own.
+        A backend that lays panels out itself has nothing to do here. The side
+        and bottom margins are not on the contract because no caller ever
+        varied them; each backend holds its own.
 
         Args:
             fig: Figure object.
@@ -151,8 +159,8 @@ class PlotBackend(Protocol):
         marker: str = "o",
         edgecolor: str = "black",
         linewidth: float = 0.5,
-        zorder: int = 2,
-        hover_data: "Optional[HoverData]" = None,
+        zorder: Advisory[int] = 2,
+        hover_data: "Advisory[Optional[HoverData]]" = None,
         alpha: Optional[float] = None,
     ) -> None:
         """Create a scatter plot on the given axes.
@@ -183,7 +191,7 @@ class PlotBackend(Protocol):
         linewidth: float = 1.5,
         alpha: float = 1.0,
         linestyle: str = "-",
-        zorder: int = 1,
+        zorder: Advisory[int] = 1,
     ) -> None:
         """Create a line plot on the given axes.
 
@@ -207,7 +215,7 @@ class PlotBackend(Protocol):
         y2: Union[float, pd.Series],
         color: str = "blue",
         alpha: float = 0.3,
-        zorder: int = 0,
+        zorder: Advisory[int] = 0,
     ) -> None:
         """Fill area between two y-values.
 
@@ -230,7 +238,7 @@ class PlotBackend(Protocol):
         linestyle: str = "--",
         linewidth: float = 1.0,
         alpha: float = 1.0,
-        zorder: int = 1,
+        zorder: Advisory[int] = 1,
     ) -> None:
         """Add a horizontal line across the axes.
 
@@ -253,7 +261,7 @@ class PlotBackend(Protocol):
         linestyle: str = "--",
         linewidth: float = 1.0,
         alpha: float = 1.0,
-        zorder: int = 1,
+        zorder: Advisory[int] = 1,
     ) -> None:
         """Add a vertical line across the axes.
 
@@ -278,7 +286,7 @@ class PlotBackend(Protocol):
         color: str = "black",
         linewidth: float = 1.5,
         capsize: float = 3,
-        zorder: int = 3,
+        zorder: Advisory[int] = 3,
     ) -> None:
         """Add horizontal error bars (for forest plots).
 
@@ -356,7 +364,7 @@ class PlotBackend(Protocol):
         facecolor: Optional[str] = "blue",
         edgecolor: str = "black",
         linewidth: float = 0.5,
-        zorder: int = 2,
+        zorder: Advisory[int] = 2,
     ) -> None:
         """Add a rectangle patch to axes.
 
@@ -379,7 +387,7 @@ class PlotBackend(Protocol):
         facecolor: str = "blue",
         edgecolor: str = "black",
         linewidth: float = 0.5,
-        zorder: int = 2,
+        zorder: Advisory[int] = 2,
     ) -> None:
         """Add polygon patch to axes.
 
@@ -463,7 +471,7 @@ class PlotBackend(Protocol):
         labels: List[str],
         fontsize: int = 10,
         rotation: int = 0,
-        ha: str = "center",
+        ha: Advisory[str] = "center",
     ) -> None:
         """Set x-axis tick positions and labels.
 
@@ -473,7 +481,8 @@ class PlotBackend(Protocol):
             labels: Tick labels.
             fontsize: Font size.
             rotation: Label rotation in degrees.
-            ha: Horizontal alignment for rotated labels.
+            ha: Horizontal alignment for rotated labels. Plotly and bokeh anchor
+                a rotated label at its end themselves.
         """
         ...
 
