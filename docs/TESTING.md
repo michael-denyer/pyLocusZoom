@@ -248,7 +248,7 @@ The following patterns are excluded from coverage:
 
 ## CI Integration
 
-Tests run in the `test` job of `.github/workflows/ci.yml`, triggered on pushes and pull requests targeting `main`. The job uses a matrix across Python 3.11 and 3.12 on `ubuntu-latest`.
+Tests run in the `test` job of `.github/workflows/ci.yml`, triggered on pushes and pull requests targeting `main`. The job uses a matrix across Python 3.11 and 3.12.
 
 Steps:
 
@@ -258,6 +258,6 @@ Steps:
 4. `uv sync --extra dev --extra all` to install dev and PySpark dependencies.
 5. `uv run pytest` to run the suite. Every flag comes from `addopts`, including the marker expression that deselects the integration tests, which hit the live Ensembl API.
 
-Separate jobs in the same workflow handle linting (`ruff check`, `ruff format --check` pinned to `ruff@0.15.2`), the pre-commit hooks over all files (the `pre-commit` job), documentation linting (markdownlint, mermaid maid + renderer parity, yamllint, lychee link check), example regeneration and notebook execution (the `examples` job), package building (`uv build`), and the formal models (the `tla` and `lean` jobs, which call `scripts/check-models.sh` to run every `specs/tla/*.matrix` through everystate and the `specs/lean/` package through the Lean checker, using the helper scripts of the `agent-formal-verify` repository at pinned commits). A test failure, lint failure, or doc-lint failure will block the PR.
+Separate jobs in the same workflow handle the pre-commit hooks over all files, ruff and ty included (the `pre-commit` job), documentation linting (markdownlint, mermaid maid + renderer parity, yamllint, lychee link check), example regeneration and notebook execution (the `examples` job), package building (`uv build`), and the formal models (the `tla` and `lean` jobs, which call `scripts/check-models.sh` to run every `specs/tla/*.matrix` through everystate and the `specs/lean/` package through the Lean checker, using the helper scripts of the `agent-formal-verify` repository at pinned commits). A test failure, lint failure, or doc-lint failure will block the PR.
 
 Because `pytest-xdist` and `pytest-randomly` are active, every CI run reports the worker count and the random seed in the header — use `pytest --randomly-seed=<seed>` locally to reproduce a failure.

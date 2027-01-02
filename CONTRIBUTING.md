@@ -34,19 +34,12 @@ Python 3.11 and 3.12 are both supported and tested in CI.
 
 ## Coding standards
 
-- **Formatter and linter:** [ruff](https://docs.astral.sh/ruff/), pinned to
-  version `0.15.2` in CI. Run both before committing:
+- **Formatter, linter and type checker:** [ruff](https://docs.astral.sh/ruff/) and
+  [ty](https://docs.astral.sh/ty/), run through the hooks so that the versions match CI:
   ```bash
-  uv tool run ruff check src/ tests/
-  uv tool run ruff format --check src/ tests/
+  prek run ruff ruff-format ty --all-files
   ```
-  If the format check fails, run `uv tool run ruff format src/ tests/` to fix.
-- **Type checker:** [ty](https://docs.astral.sh/ty/) `1.4.0` checks `src/`
-  through the `ty` hook, which CI runs. Run it alone with:
-  ```bash
-  uv run --locked --extra dev --extra all --with ty==1.4.0 ty check --error-on-warning
-  ```
-  `tests/` is out of scope: many tests pass wrong types on purpose.
+  ty checks `src/` only: many tests pass wrong types on purpose.
 - **Tests:** `pytest` with `pytest-xdist` for parallelism, `pytest-randomly`
   for order-independence, and `pytest-timeout` for hang detection. Parallelism,
   the timeout, coverage and marker selection come from `addopts` in

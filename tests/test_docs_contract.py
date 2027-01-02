@@ -7,13 +7,15 @@ CODEMAP.md to ``pylocuszoom.__all__``. The third pins the USER_GUIDE API
 Stability tables to the core and toolbox tiers of ``__all__``. The fourth
 resolves the links to this repository's own files, which the link checker
 skips. The fifth pins the version in CITATION.cff and the bio.tools entry to
-the package's. The sixth looks up each name that CONTEXT.md quotes in the
-source.
+the package's. The sixth looks up each name that the design docs quote in the
+source. The seventh keeps the version of a hook in the hook config alone.
 """
 
 import json
 import re
 from pathlib import Path
+
+import pytest
 
 import pylocuszoom
 
@@ -185,22 +187,62 @@ def test_citation_and_registry_entry_carry_the_package_version():
     assert entry["version"] == [version]
 
 
-def test_context_quotes_only_names_that_exist_in_the_source():
-    """A renamed class or module leaves its old name behind in CONTEXT.md."""
-    package = REPO_ROOT / "src" / "pylocuszoom"
-    sources = {str(path.relative_to(package)): path for path in package.rglob("*.py")}
-    words = {
-        word
-        for path in sources.values()
-        for word in re.findall(r"\w+", path.read_text())
-    }
-    quoted = re.findall(r"`([^`\n]+)`", (REPO_ROOT / "CONTEXT.md").read_text())
+def _missing_names(doc: str) -> list[str]:
+    """Return the code spans of a doc that name something the source lacks."""
+    files = [
+        REPO_ROOT / "pyproject.toml",
+        *(REPO_ROOT / "src" / "pylocuszoom").rglob("*.py"),
+    ]
+    paths = [
+        "/" + path.relative_to(REPO_ROOT).as_posix()
+        for path in [*files, *(REPO_ROOT / "tests").rglob("*.py")]
+    ]
+    words = set(re.findall(r"\w+", " ".join(paths)))
+    for path in files:
+        words.update(re.findall(r"\w+", path.read_text()))
 
     def exists(name: str) -> bool:
-        if name.endswith(".py"):
-            return name in sources
-        return set(re.findall(r"[A-Za-z_]\w{2,}", name)) <= words
+        if re.fullmatch(r"[\w/]+\.py", name):
+            return any(path.endswith("/" + name) for path in paths)
+        without_globs = re.sub(r"\w+_\*", "", name)
+        return set(re.findall(r"[A-Za-z_]\w{2,}", without_globs)) <= words
 
-    assert quoted, "CONTEXT.md quotes no names; has its format changed?"
-    missing = sorted({name for name in quoted if not exists(name)})
-    assert not missing, f"CONTEXT.md names not in the source: {missing}"
+    quoted = re.findall(r"`([^`\n]+)`", (REPO_ROOT / doc).read_text())
+    assert quoted, f"{doc} quotes no names; has its format changed?"
+    return sorted({name for name in quoted if not exists(name)})
+
+
+@pytest.mark.parametrize(
+    "doc", ["CONTEXT.md", "docs/ARCHITECTURE.md", "docs/CODEMAP.md"]
+)
+def test_design_docs_quote_only_names_that_exist_in_the_source(doc):
+    """A renamed class or module leaves its old name behind in the docs."""
+    missing = _missing_names(doc)
+
+    assert not missing, (
+        f"{doc} quotes names that src/pylocuszoom does not have: {missing}. "
+        "Use the current name, or delete the sentence if it describes removed code."
+    )
+
+
+def test_no_doc_repeats_a_version_the_hook_config_pins():
+    """A doc that copies a hook's version is wrong after the next bump."""
+    config = (REPO_ROOT / ".pre-commit-config.yaml").read_text()
+    versions = set(re.findall(r"(?:# \S*?v|==|@)(\d+\.\d+\.\d+)\b", config))
+    assert versions, "no pinned version found; has the config format changed?"
+    copied = re.compile(
+        r"(?<!>=)(?<![\d.])(?:" + "|".join(map(re.escape, versions)) + r")(?![\d.]*\d)"
+    )
+
+    offenders = [
+        f"{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}"
+        for path in sorted([*REPO_ROOT.glob("*.md"), *REPO_ROOT.glob("docs/*.md")])
+        if path.name != "CHANGELOG.md"
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if copied.search(line)
+    ]
+
+    assert not offenders, (
+        "Delete the version and link to .pre-commit-config.yaml instead, or give "
+        "the `prek run <hook>` command:\n" + "\n".join(offenders)
+    )
