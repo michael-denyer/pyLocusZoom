@@ -66,6 +66,27 @@ CI enforces all of the above on every pull request via
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). A PR with lint, format,
 markdown, mermaid, link-check, or test failures will not merge.
 
+## Rules and what enforces them
+
+Each rule here was broken at least twice before something enforced it. The error that a check
+prints names the function, type or file to use.
+
+| Rule | Enforced by |
+|------|-------------|
+| A config model rejects an infinite or NaN float. Do not repeat the setting on a field. | The `_Config` base class in [`config.py`](src/pylocuszoom/config.py) |
+| A backend uses every argument it accepts. Mark an argument `Advisory` in the protocol only when a figure is still correct without it. | [`test_backend_arguments.py`](tests/test_backend_arguments.py) |
+| Warnings, downloads and log handlers go through the one module that owns them. Package code leaves matplotlib's interactive mode and NumPy's global random state alone. | ruff `TID251` and `NPY002`, configured in [`pyproject.toml`](pyproject.toml) |
+| The package raises only the exceptions in [`exceptions.py`](src/pylocuszoom/exceptions.py). | [`test_exceptions.py`](tests/test_exceptions.py) |
+| CONTEXT.md, ARCHITECTURE.md and CODEMAP.md quote only names that the source has. No doc copies a hook version or a pytest flag that `addopts` sets. | [`test_docs_contract.py`](tests/test_docs_contract.py) |
+
+When a review corrects the same mistake a second time, fix it and add a row. Prefer a design
+that makes the mistake impossible, then a type, a lint rule, and a test, in that order. Delete a
+row when its mistake can no longer happen.
+
+A `noqa: TID251` comment that says `owner` marks the module that owns the call. Any other
+exception goes on the offending line, with a reason, an expiry date and the name of the
+maintainer who approved it.
+
 ## Pull request guidelines
 
 - **Base branch:** open PRs against `main`.

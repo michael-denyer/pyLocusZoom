@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The contributor docs install the hooks with `prek install` and open the tutorial with `uv run --with notebook jupyter notebook`. The commands they gave, `uv run pre-commit install` and `uv run jupyter notebook`, failed on a clean checkout because neither tool is a dependency. ruff takes its Python version from `requires-python` instead of a separate setting that still said 3.10.
+- CONTRIBUTING.md lists the rules for package code and the check that enforces each. New checks cover a backend that ignores an argument, a call that only one module may make, a built-in exception raised by the package, and a doc that names missing code or copies a hook version. CI runs ruff once, in the `pre-commit` job.
 
 ### Fixed
 
