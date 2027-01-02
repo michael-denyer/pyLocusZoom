@@ -23,7 +23,7 @@ from typing import Any, TypeVar
 import requests
 from tqdm import tqdm
 
-from .exceptions import DataDownloadError
+from .exceptions import DataDownloadError, ValidationError
 from .logging import logger
 
 RETRYABLE_STATUS = (429, 503)
@@ -53,15 +53,15 @@ def _with_retries(
     what one attempt does.
 
     Raises:
-        ValueError: If ``max_retries`` is below 1 or ``retry_delay`` is
+        ValidationError: If ``max_retries`` is below 1 or ``retry_delay`` is
             negative, before the first attempt.
         requests.RequestException: The last attempt's error, or the first
             error that is not worth retrying.
     """
     if max_retries < 1:
-        raise ValueError(f"max_retries must be at least 1, got {max_retries}")
+        raise ValidationError(f"max_retries must be at least 1, got {max_retries}")
     if retry_delay < 0:
-        raise ValueError(f"retry_delay must not be negative, got {retry_delay}")
+        raise ValidationError(f"retry_delay must not be negative, got {retry_delay}")
     delay = retry_delay
     attempt_number = 1
     while True:
@@ -129,7 +129,9 @@ def request_json(
     """
 
     def get() -> requests.Response:
-        response = requests.get(url, params=params, headers=headers, timeout=timeout)
+        response = requests.get(  # noqa: TID251 - owner
+            url, params=params, headers=headers, timeout=timeout
+        )
         if not response.ok:
             raise requests.HTTPError(
                 f"{service} API error {response.status_code}: {response.text[:200]}",
@@ -209,7 +211,7 @@ def stream_file(
 
 def _stream_to(url: str, partial_path: Path, desc: str, timeout: float) -> None:
     """Stream one response body into partial_path, showing a progress bar."""
-    response = requests.get(url, stream=True, timeout=timeout)
+    response = requests.get(url, stream=True, timeout=timeout)  # noqa: TID251 - owner
     response.raise_for_status()
     try:
         total_size = max(0, int(response.headers.get("content-length", 0)))

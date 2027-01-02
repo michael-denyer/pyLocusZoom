@@ -316,8 +316,9 @@ stages:
 column when supplied, and one backend axis per panel. The renderer checks
 the axis count before drawing in row-major order. Within a panel, submit
 background glyphs first and foreground glyphs last. Plotly and Bokeh follow
-call order for glyphs in a layer. Matplotlib also honours `zorder`, which
-is advisory across backends. Plotly derives legend names from the figure's
+call order for glyphs in a layer. Matplotlib also honours `zorder`, which the
+contract types as `Advisory`: a backend may ignore an argument only if it has
+that type. Plotly derives legend names from the figure's
 explicit layout keys without serialising traces.
 
 ## Key Abstractions

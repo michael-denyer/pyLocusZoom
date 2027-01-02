@@ -46,7 +46,7 @@ def masked (row col : Nat) : Bool := decide (col > row)
 /-- `heatmap_highlight_cells` in `composition.py`. Cells are `(x, y)`.
 `range(snp_idx + 1, n_snps)` is `List.range' (s + 1) (n - (s + 1))`. -/
 def heatmap_highlight_cells (snp_idx n_snps : Int) : Option (List (Nat × Nat)) :=
-  if n_snps < 1 ∨ snp_idx < 0 ∨ snp_idx ≥ n_snps then none            -- `raise ValueError`
+  if n_snps < 1 ∨ snp_idx < 0 ∨ snp_idx ≥ n_snps then none            -- `raise ValidationError`
   else
     let s := snp_idx.toNat
     let n := n_snps.toNat

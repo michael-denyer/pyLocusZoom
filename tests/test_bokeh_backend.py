@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from bokeh.models import Div, Plot
+from bokeh.models import Div, Plot, Whisker
 
 from pylocuszoom.backends.bokeh_backend import BokehBackend, _create_color_palette
 from pylocuszoom.backends.hover import HoverData, HoverRole
@@ -379,3 +379,27 @@ class TestCreateTwinAxisKeepsExtraRanges:
         backend.create_twin_axis(ax)
         backend.add_legend(ax, entries)
         assert {"legend_range", "secondary"} <= set(ax.extra_y_ranges)
+
+
+class TestErrorBarCaps:
+    """Error bars draw their caps as the contract's arguments ask."""
+
+    def test_caps_take_the_size_colour_and_width_given(self):
+        """capsize is half the cap's length, as on matplotlib and plotly."""
+        backend = BokehBackend()
+        _, (ax,) = backend.create_figure(height_ratios=[1.0], figsize=(8, 4))
+
+        backend.errorbar_h(
+            ax,
+            x=pd.Series([1.0]),
+            y=pd.Series([0]),
+            xerr_lower=pd.Series([0.5]),
+            xerr_upper=pd.Series([0.5]),
+            color="red",
+            linewidth=2.0,
+            capsize=4,
+        )
+
+        (whisker,) = ax.select(Whisker)
+        for head in (whisker.lower_head, whisker.upper_head):
+            assert (head.size, head.line_color, head.line_width) == (8, "red", 2.0)

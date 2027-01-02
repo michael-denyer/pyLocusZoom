@@ -37,7 +37,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    FiniteFloat,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -76,10 +75,11 @@ class _Config(BaseModel):
     pydantic's own ``ValidationError`` shares the name but not the hierarchy,
     so ``except PyLocusZoomError`` would miss it. An unknown field is an
     error too, so a misspelt or removed option cannot be silently dropped.
-    Subclasses' ``model_config`` merges with this one.
+    Every float field rejects infinity and NaN, so a field needs no marker of
+    its own. Subclasses' ``model_config`` merges with this one.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     def __init__(self, /, **data: Any) -> None:
         try:
@@ -114,16 +114,16 @@ class RegionConfig(_Config):
     def validate_chrom(cls, v: Union[int, str]) -> Union[int, str]:
         """Validate chromosome: int must be >= 1, string must be non-empty."""
         if isinstance(v, int) and v < 1:
-            raise ValueError(f"Integer chromosome must be >= 1, got {v}")
+            raise ValidationError(f"Integer chromosome must be >= 1, got {v}")
         if isinstance(v, str) and not v.strip():
-            raise ValueError("Chromosome string must not be empty")
+            raise ValidationError("Chromosome string must not be empty")
         return v
 
     @model_validator(mode="after")
     def validate_region(self) -> "RegionConfig":
         """Validate that start < end."""
         if self.start >= self.end:
-            raise ValueError(f"start ({self.start}) must be < end ({self.end})")
+            raise ValidationError(f"start ({self.start}) must be < end ({self.end})")
         return self
 
 
@@ -170,7 +170,7 @@ class DisplayConfig(_Config):
     label_top_n: Optional[int] = Field(default=None, ge=0)
     show_recombination: bool = True
     auto_genes: Optional[bool] = None
-    figsize: Tuple[FiniteFloat, FiniteFloat] = (12.0, 8.0)
+    figsize: Tuple[float, float] = (12.0, 8.0)
 
     def with_defaults(self, *, label_top_n: int, auto_genes: bool) -> "DisplayConfig":
         """Return a copy with the unset fields filled from the caller's defaults.
@@ -220,7 +220,7 @@ class LDConfig(_Config):
         These are mutually exclusive -- using both is ambiguous.
         """
         if self.ld_col is not None and self.ld_reference_file is not None:
-            raise ValueError(
+            raise ValidationError(
                 "Cannot specify both ld_col (pre-computed LD) and "
                 "ld_reference_file (compute LD). Choose one."
             )
@@ -257,9 +257,9 @@ class LiftoverConfig(_Config):
     def validate_one_source(self) -> "LiftoverConfig":
         """Validate that at most one lifter source is named, and one is if needed."""
         if self.lifter is not None and self.chain_path is not None:
-            raise ValueError("Pass either lifter or chain_path, not both")
+            raise ValidationError("Pass either lifter or chain_path, not both")
         if self.lift_recombination and self.lifter is None and self.chain_path is None:
-            raise ValueError("lift_recombination requires a lifter or chain_path")
+            raise ValidationError("lift_recombination requires a lifter or chain_path")
         return self
 
     def resolve(self) -> Optional[CoordinateLifter]:
@@ -336,7 +336,7 @@ class LDHeatmapInput(_Config):
 
     matrix: Frame
     snp_ids: Annotated[List[str], BeforeValidator(ordered_snp_ids)]
-    height: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    height: float = Field(default=0.25, gt=0)
     metric: LDMetric = "r2"
 
 
@@ -374,7 +374,7 @@ class PanelInputs(_Config):
 def _require_lead(ld: LDConfig, where: str) -> None:
     """Reject LD computed from a fileset with no lead to compute it against."""
     if ld.ld_reference_file is not None and ld.lead_pos is None:
-        raise ValueError(
+        raise ValidationError(
             f"{where}computing LD from ld_reference_file needs a lead position"
         )
 
@@ -382,7 +382,7 @@ def _require_lead(ld: LDConfig, where: str) -> None:
 def _require_lead_in_region(ld: LDConfig, region: RegionConfig, where: str) -> None:
     """Reject a lead the plot would draw off its own axis."""
     if ld.lead_pos is not None and not region.start <= ld.lead_pos <= region.end:
-        raise ValueError(
+        raise ValidationError(
             f"{where}lead_pos {ld.lead_pos} is outside the region "
             f"chr{region.chrom}:{region.start}-{region.end}"
         )
@@ -453,7 +453,7 @@ class StackedPlotConfig(PlotConfig):
         """Validate that a per-panel list has one entry per panel."""
         n_panels = info.data.get("n_panels")
         if value is not None and n_panels is not None and len(value) != n_panels:
-            raise ValueError(
+            raise ValidationError(
                 f"{info.field_name} length ({len(value)}) must match "
                 f"number of GWAS DataFrames ({n_panels})"
             )
@@ -517,7 +517,7 @@ class GenomeWideConfig(_Config):
         names = [normalize_chrom(chrom) for chrom in v]
         repeated = [name for name in dict.fromkeys(names) if names.count(name) > 1]
         if repeated:
-            raise ValueError(
+            raise ValidationError(
                 "each chromosome may be listed once (a leading 'chr' is "
                 "ignored), but these are listed more than once: "
                 + ", ".join(repr(name) for name in repeated)
@@ -595,7 +595,7 @@ class GenomeWideStyle(_Config):
     model_config = ConfigDict(frozen=True)
 
     palette: Optional[Tuple[str, ...]] = None
-    point_size: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    point_size: Optional[float] = Field(default=None, gt=0)
     point_alpha: Optional[float] = Field(default=None, gt=0, le=1)
     title_fontsize: PositiveFontSize = 14
     panel_title_fontsize: Optional[PositiveFontSize] = None
@@ -605,11 +605,11 @@ class GenomeWideStyle(_Config):
     tick_rotation: Optional[int] = None
     chrom_gap: int = Field(default=CHROMOSOME_GAP, ge=0)
     line_style: Literal["-", "--", ":", "-."] = "--"
-    line_width: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    line_width: float = Field(default=1.0, gt=0)
     title_fontweight: Literal["bold", "normal"] = "bold"
-    point_edge_width: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
-    y_headroom: float = Field(default=0.1, ge=0, allow_inf_nan=False)
-    manhattan_qq_width_ratio: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    point_edge_width: Optional[float] = Field(default=None, ge=0)
+    y_headroom: float = Field(default=0.1, ge=0)
+    manhattan_qq_width_ratio: float = Field(default=2.5, gt=0)
     show_threshold_legend: bool = True
     panel_label_position: Literal["inside", "above"] = "inside"
 
@@ -620,13 +620,15 @@ class GenomeWideStyle(_Config):
         if v is None:
             return v
         if isinstance(v, str):
-            raise ValueError("palette must be a sequence of colours, not one string")
+            raise ValidationError(
+                "palette must be a sequence of colours, not one string"
+            )
         colours = list(v)
         if not colours:
-            raise ValueError("palette must name at least one colour")
+            raise ValidationError("palette must name at least one colour")
         for colour in colours:
             if not mcolors.is_color_like(colour):
-                raise ValueError(f"palette entry {colour!r} is not a colour")
+                raise ValidationError(f"palette entry {colour!r} is not a colour")
         return tuple(mcolors.to_hex(colour) for colour in colours)
 
 
@@ -663,14 +665,14 @@ class ColocConfig(_Config):
     gwas_effect_col: Optional[str] = None
     eqtl_effect_col: Optional[str] = None
     h4_posterior: Optional[float] = Field(default=None, ge=0, le=1)
-    figsize: Tuple[FiniteFloat, FiniteFloat] = (8.0, 8.0)
+    figsize: Tuple[float, float] = (8.0, 8.0)
 
     @model_validator(mode="after")
     def validate_effect_coloring(self) -> "ColocConfig":
         """Validate that effect coloring has required columns."""
         if self.color_by_effect:
             if self.gwas_effect_col is None or self.eqtl_effect_col is None:
-                raise ValueError(
+                raise ValidationError(
                     "color_by_effect=True requires gwas_effect_col and eqtl_effect_col"
                 )
         return self

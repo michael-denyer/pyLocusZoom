@@ -7,8 +7,11 @@ Tests cover:
 - LDConfig: lead_pos required when ld_reference_file provided, immutability
 """
 
+from typing import Optional, Tuple
+
 import pandas as pd
 import pytest
+from pydantic import create_model
 
 from pylocuszoom import ColocConfig, DisplayConfig, LDConfig, LDHeatmapInput
 from pylocuszoom.exceptions import ValidationError
@@ -861,6 +864,23 @@ def test_rejects_a_figsize_that_is_not_finite(config, side, position):
     figsize[position] = side
     with pytest.raises(ValidationError, match=f"{config.__name__}: figsize"):
         config(figsize=tuple(figsize))
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
+@pytest.mark.parametrize(
+    ("annotation", "wrap"),
+    [
+        (float, lambda value: value),
+        (Optional[float], lambda value: value),
+        (Tuple[float, float], lambda value: (1.0, value)),
+    ],
+)
+def test_a_new_float_field_rejects_a_value_that_is_not_finite(annotation, wrap, value):
+    """A field added to a config model needs no finiteness marker of its own."""
+    model = create_model("NewConfig", __base__=DisplayConfig, size=(annotation, 1.0))
+
+    with pytest.raises(ValidationError, match="NewConfig: size.*finite"):
+        model(size=wrap(value))
 
 
 class TestUnknownFields:

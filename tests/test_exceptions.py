@@ -1,5 +1,9 @@
 """Tests for the exception hierarchy and where the specialised errors are raised."""
 
+import ast
+import builtins
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -244,3 +248,40 @@ class TestInputErrorsArePyLocusZoomErrors:
     def test_input_error_is_a_validation_error_naming_the_input(self, call, names):
         with pytest.raises(ValidationError, match=names):
             call()
+
+
+_BUILTIN_ERRORS = {
+    name
+    for name, value in vars(builtins).items()
+    if isinstance(value, type) and issubclass(value, Exception)
+} - {"AttributeError"}  # Python requires it from a module's __getattr__.
+
+
+def _builtin_raises(source: str) -> list[tuple[int, str]]:
+    """Return the line and name of each built-in exception ``source`` raises."""
+    raised = (
+        (node.lineno, getattr(node.exc, "func", node.exc))
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Raise)
+    )
+    return [
+        (line, error.id)
+        for line, error in raised
+        if isinstance(error, ast.Name) and error.id in _BUILTIN_ERRORS
+    ]
+
+
+def test_the_package_raises_only_its_own_exceptions():
+    """``except PyLocusZoomError`` misses a built-in exception the package raises."""
+    package = Path(pylocuszoom.__file__).parent
+    offenders = [
+        f"{path.relative_to(package)}:{line} raises {name}"
+        for path in sorted(package.rglob("*.py"))
+        for line, name in _builtin_raises(path.read_text())
+    ]
+
+    assert not offenders, (
+        "Raise a class from pylocuszoom/exceptions.py instead: ValidationError for "
+        "bad input (it is a ValueError), OptionalDependencyMissing for a missing "
+        "package, DataDownloadError for a failed download.\n" + "\n".join(offenders)
+    )

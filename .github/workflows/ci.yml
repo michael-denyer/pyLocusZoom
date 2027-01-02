@@ -14,29 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-
-      - name: Set up Python
-        run: uv python install 3.11
-
-      - name: Check uv.lock is up to date
-        run: uv lock --check
-
-      - name: Run ruff check
-        run: uvx ruff@0.15.2 check src tests
-
-      - name: Run ruff format check
-        run: uvx ruff@0.15.2 format --check src tests
-
   # Runs every hook over all files, so a hook added to .pre-commit-config.yaml
   # runs here too. SKIP leaves out pytest-cov, which the test job runs, lychee,
   # which docs-lint runs, and gitleaks, which scans only staged changes; the
