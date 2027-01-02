@@ -162,8 +162,8 @@ Configuration lives in `pyproject.toml` under `[tool.ruff]` and `[tool.ruff.lint
 
 - Line length: **88 characters** (`line-length = 88`)
 - Target Python: ruff reads it from `requires-python` (3.11)
-- Enabled lint rule sets: `E`, `F`, `I`, `W` (pycodestyle errors/warnings, pyflakes, isort)
-- Ignored rules: `E501` (line-length handled by the formatter, not the linter)
+- Banned calls: `[tool.ruff.lint.flake8-tidy-imports.banned-api]` lists the calls that
+  only one module of the package may make. The lint error names the function to call.
 - Per-file overrides: `examples/*` allows `E402` (mid-file imports, useful for tutorial-style scripts)
 
 Run the checks locally before pushing:

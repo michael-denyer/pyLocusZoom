@@ -129,7 +129,9 @@ def request_json(
     """
 
     def get() -> requests.Response:
-        response = requests.get(url, params=params, headers=headers, timeout=timeout)
+        response = requests.get(  # noqa: TID251 - owner
+            url, params=params, headers=headers, timeout=timeout
+        )
         if not response.ok:
             raise requests.HTTPError(
                 f"{service} API error {response.status_code}: {response.text[:200]}",
@@ -209,7 +211,7 @@ def stream_file(
 
 def _stream_to(url: str, partial_path: Path, desc: str, timeout: float) -> None:
     """Stream one response body into partial_path, showing a progress bar."""
-    response = requests.get(url, stream=True, timeout=timeout)
+    response = requests.get(url, stream=True, timeout=timeout)  # noqa: TID251 - owner
     response.raise_for_status()
     try:
         total_size = max(0, int(response.headers.get("content-length", 0)))

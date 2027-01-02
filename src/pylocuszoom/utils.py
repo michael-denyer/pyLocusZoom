@@ -256,4 +256,4 @@ def warn_user(message: str) -> None:
         if frame.f_globals.get("__name__", "").partition(".")[0] == __package__:
             level = depth
         frame = frame.f_back
-    warnings.warn(message, UserWarning, stacklevel=level)
+    warnings.warn(message, UserWarning, stacklevel=level)  # noqa: TID251 - owner

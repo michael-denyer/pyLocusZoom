@@ -32,7 +32,7 @@ def _remove_handler() -> None:
     global _handler_id
     if _handler_id is not None:
         try:
-            logger.remove(_handler_id)
+            logger.remove(_handler_id)  # noqa: TID251 - our own handler
         except ValueError:
             pass  # A global logger.remove() elsewhere already took it.
         _handler_id = None

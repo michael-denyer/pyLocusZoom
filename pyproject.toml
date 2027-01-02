@@ -108,11 +108,21 @@ exclude_lines = [
 line-length = 88
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "W"]
+select = ["E", "F", "I", "W", "NPY002", "TID251"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "examples/*" = ["E402"]  # Allow mid-file imports in examples/tutorials
+"!src/**" = ["NPY002", "TID251"]  # The package's own rules; not for scripts or tests
+
+# Calls that only their owner may make, on a line with a noqa, or that nothing
+# in the package may make. Each has already caused a released bug.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"warnings.warn".msg = "Call warn_user() from pylocuszoom.utils: it names the caller's line, and a hand-counted stacklevel does not."
+"requests.get".msg = "Call request_json() or stream_file() from pylocuszoom._http: they retry, and publish a download only when it is complete."
+"loguru.logger.remove".msg = "Leave the host application's log handlers alone. enable_logging() and disable_logging() in pylocuszoom.logging manage the package's own."
+"matplotlib.pyplot.ion".msg = "Leave the caller's interactive mode alone: a notebook stops showing its figures."
+"matplotlib.pyplot.ioff".msg = "Leave the caller's interactive mode alone: a notebook stops showing its figures."
 
 [tool.ty.environment]
 python-version = "3.11"
