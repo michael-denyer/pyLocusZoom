@@ -32,13 +32,13 @@ def _advisory(method_name: str) -> set[str]:
 
 
 def _unread(method) -> set[str]:
-    """Return the arguments the body of ``method`` never mentions."""
+    """Return the arguments the body of ``method`` never reads."""
     (function,) = ast.parse(textwrap.dedent(inspect.getsource(method))).body
     read = {
         node.id
         for statement in function.body
         for node in ast.walk(statement)
-        if isinstance(node, ast.Name)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
     }
     return set(inspect.signature(method).parameters) - read - {"self"}
 

@@ -176,7 +176,8 @@ class PlotBackend(Protocol):
             linewidth: Marker edge width.
             zorder: Drawing order.
             hover_data: Tooltip columns with the role of each, which decides
-                its number format, or None for no tooltip.
+                its number format, or None for no tooltip. A static figure
+                has no tooltips.
             alpha: Marker opacity in (0, 1], or None for the backend's
                 default, opaque.
         """
