@@ -23,7 +23,7 @@ from typing import Any, TypeVar
 import requests
 from tqdm import tqdm
 
-from .exceptions import DataDownloadError
+from .exceptions import DataDownloadError, ValidationError
 from .logging import logger
 
 RETRYABLE_STATUS = (429, 503)
@@ -53,15 +53,15 @@ def _with_retries(
     what one attempt does.
 
     Raises:
-        ValueError: If ``max_retries`` is below 1 or ``retry_delay`` is
+        ValidationError: If ``max_retries`` is below 1 or ``retry_delay`` is
             negative, before the first attempt.
         requests.RequestException: The last attempt's error, or the first
             error that is not worth retrying.
     """
     if max_retries < 1:
-        raise ValueError(f"max_retries must be at least 1, got {max_retries}")
+        raise ValidationError(f"max_retries must be at least 1, got {max_retries}")
     if retry_delay < 0:
-        raise ValueError(f"retry_delay must not be negative, got {retry_delay}")
+        raise ValidationError(f"retry_delay must not be negative, got {retry_delay}")
     delay = retry_delay
     attempt_number = 1
     while True:

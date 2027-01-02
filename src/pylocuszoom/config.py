@@ -114,16 +114,16 @@ class RegionConfig(_Config):
     def validate_chrom(cls, v: Union[int, str]) -> Union[int, str]:
         """Validate chromosome: int must be >= 1, string must be non-empty."""
         if isinstance(v, int) and v < 1:
-            raise ValueError(f"Integer chromosome must be >= 1, got {v}")
+            raise ValidationError(f"Integer chromosome must be >= 1, got {v}")
         if isinstance(v, str) and not v.strip():
-            raise ValueError("Chromosome string must not be empty")
+            raise ValidationError("Chromosome string must not be empty")
         return v
 
     @model_validator(mode="after")
     def validate_region(self) -> "RegionConfig":
         """Validate that start < end."""
         if self.start >= self.end:
-            raise ValueError(f"start ({self.start}) must be < end ({self.end})")
+            raise ValidationError(f"start ({self.start}) must be < end ({self.end})")
         return self
 
 
@@ -220,7 +220,7 @@ class LDConfig(_Config):
         These are mutually exclusive -- using both is ambiguous.
         """
         if self.ld_col is not None and self.ld_reference_file is not None:
-            raise ValueError(
+            raise ValidationError(
                 "Cannot specify both ld_col (pre-computed LD) and "
                 "ld_reference_file (compute LD). Choose one."
             )
@@ -257,9 +257,9 @@ class LiftoverConfig(_Config):
     def validate_one_source(self) -> "LiftoverConfig":
         """Validate that at most one lifter source is named, and one is if needed."""
         if self.lifter is not None and self.chain_path is not None:
-            raise ValueError("Pass either lifter or chain_path, not both")
+            raise ValidationError("Pass either lifter or chain_path, not both")
         if self.lift_recombination and self.lifter is None and self.chain_path is None:
-            raise ValueError("lift_recombination requires a lifter or chain_path")
+            raise ValidationError("lift_recombination requires a lifter or chain_path")
         return self
 
     def resolve(self) -> Optional[CoordinateLifter]:
@@ -374,7 +374,7 @@ class PanelInputs(_Config):
 def _require_lead(ld: LDConfig, where: str) -> None:
     """Reject LD computed from a fileset with no lead to compute it against."""
     if ld.ld_reference_file is not None and ld.lead_pos is None:
-        raise ValueError(
+        raise ValidationError(
             f"{where}computing LD from ld_reference_file needs a lead position"
         )
 
@@ -382,7 +382,7 @@ def _require_lead(ld: LDConfig, where: str) -> None:
 def _require_lead_in_region(ld: LDConfig, region: RegionConfig, where: str) -> None:
     """Reject a lead the plot would draw off its own axis."""
     if ld.lead_pos is not None and not region.start <= ld.lead_pos <= region.end:
-        raise ValueError(
+        raise ValidationError(
             f"{where}lead_pos {ld.lead_pos} is outside the region "
             f"chr{region.chrom}:{region.start}-{region.end}"
         )
@@ -453,7 +453,7 @@ class StackedPlotConfig(PlotConfig):
         """Validate that a per-panel list has one entry per panel."""
         n_panels = info.data.get("n_panels")
         if value is not None and n_panels is not None and len(value) != n_panels:
-            raise ValueError(
+            raise ValidationError(
                 f"{info.field_name} length ({len(value)}) must match "
                 f"number of GWAS DataFrames ({n_panels})"
             )
@@ -517,7 +517,7 @@ class GenomeWideConfig(_Config):
         names = [normalize_chrom(chrom) for chrom in v]
         repeated = [name for name in dict.fromkeys(names) if names.count(name) > 1]
         if repeated:
-            raise ValueError(
+            raise ValidationError(
                 "each chromosome may be listed once (a leading 'chr' is "
                 "ignored), but these are listed more than once: "
                 + ", ".join(repr(name) for name in repeated)
@@ -620,13 +620,15 @@ class GenomeWideStyle(_Config):
         if v is None:
             return v
         if isinstance(v, str):
-            raise ValueError("palette must be a sequence of colours, not one string")
+            raise ValidationError(
+                "palette must be a sequence of colours, not one string"
+            )
         colours = list(v)
         if not colours:
-            raise ValueError("palette must name at least one colour")
+            raise ValidationError("palette must name at least one colour")
         for colour in colours:
             if not mcolors.is_color_like(colour):
-                raise ValueError(f"palette entry {colour!r} is not a colour")
+                raise ValidationError(f"palette entry {colour!r} is not a colour")
         return tuple(mcolors.to_hex(colour) for colour in colours)
 
 
@@ -670,7 +672,7 @@ class ColocConfig(_Config):
         """Validate that effect coloring has required columns."""
         if self.color_by_effect:
             if self.gwas_effect_col is None or self.eqtl_effect_col is None:
-                raise ValueError(
+                raise ValidationError(
                     "color_by_effect=True requires gwas_effect_col and eqtl_effect_col"
                 )
         return self

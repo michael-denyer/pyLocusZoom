@@ -91,9 +91,11 @@ def _normalize_credible_set_ids(
             # Nullable floats truncate fractions and unsigned integers can wrap
             # on cast. Validate the values while they still have their input dtype.
             if (values.lt(_CS_ID_MIN) | values.ge(_CS_ID_STOP)).any():
-                raise ValueError("credible-set ID is outside the signed int64 range")
+                raise ValidationError(
+                    "credible-set ID is outside the signed int64 range"
+                )
             if kind == "f" and values.dropna().mod(1).ne(0).any():
-                raise ValueError("credible-set ID has a fractional part")
+                raise ValidationError("credible-set ID has a fractional part")
         if kind in "bifu":
             return values.astype("Int64")
         return pd.Series(
@@ -114,12 +116,12 @@ def _parse_credible_set_id(value) -> int | None:
     if pd.isna(value):
         return None
     if isinstance(value, Complex) and not isinstance(value, Real):
-        raise ValueError("credible-set ID is complex")
+        raise ValidationError("credible-set ID is complex")
     number = int(value)
     if not _CS_ID_MIN <= number < _CS_ID_STOP:
-        raise ValueError("credible-set ID is outside the signed int64 range")
+        raise ValidationError("credible-set ID is outside the signed int64 range")
     if not isinstance(value, (str, bytes)) and value != number:
-        raise ValueError("credible-set ID has a fractional part")
+        raise ValidationError("credible-set ID has a fractional part")
     return number
 
 

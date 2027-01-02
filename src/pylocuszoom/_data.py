@@ -82,9 +82,9 @@ def _parse_position(value: object) -> int:
     try:
         number = Decimal(str(value))
     except InvalidOperation as exc:
-        raise ValueError("invalid position") from exc
+        raise ValidationError("invalid position") from exc
     if not number.is_finite() or not 1 <= number < 2**63 or number != int(number):
-        raise ValueError("invalid position")
+        raise ValidationError("invalid position")
     return int(number)
 
 

@@ -31,6 +31,7 @@ from ..colors import (
     LDBin,
     get_credible_set_color,
 )
+from ..exceptions import ValidationError
 
 if TYPE_CHECKING:
     import numpy as np
@@ -315,10 +316,10 @@ def heatmap_highlight_cells(snp_idx: int, n_snps: int) -> List[Tuple[int, int]]:
         List of ``(x, y)`` matrix index pairs, row cells before column cells.
 
     Raises:
-        ValueError: If snp_idx is out of bounds or n_snps < 1.
+        ValidationError: If snp_idx is out of bounds or n_snps < 1.
     """
     if n_snps < 1 or snp_idx < 0 or snp_idx >= n_snps:
-        raise ValueError(f"Invalid snp_idx={snp_idx} for n_snps={n_snps}")
+        raise ValidationError(f"Invalid snp_idx={snp_idx} for n_snps={n_snps}")
     cells = [(j, snp_idx) for j in range(snp_idx + 1)]
     cells.extend((snp_idx, i) for i in range(snp_idx + 1, n_snps))
     return cells
@@ -360,7 +361,7 @@ def heatmap_highlight_rects(
         same data coordinates the heatmap was drawn in.
 
     Raises:
-        ValueError: If snp_idx is out of bounds or x_coords is empty.
+        ValidationError: If snp_idx is out of bounds or x_coords is empty.
     """
     cells = heatmap_highlight_cells(snp_idx, len(x_coords))
     x_edges, y_edges = cell_edges(x_coords), cell_edges(y_coords)
