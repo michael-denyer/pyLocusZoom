@@ -36,6 +36,7 @@ from bokeh.models import (
     LinearColorMapper,
     Range1d,
     Span,
+    TeeHead,
     Title,
     Whisker,
 )
@@ -701,7 +702,8 @@ class BokehBackend:
             }
         )
 
-        # Add horizontal whisker
+        # Bokeh measures a cap end to end; the contract measures half of it.
+        cap = TeeHead(size=2 * capsize, line_color=color, line_width=linewidth)
         whisker = Whisker(
             source=source,
             base="y",
@@ -710,6 +712,8 @@ class BokehBackend:
             dimension="width",
             line_color=color,
             line_width=linewidth,
+            lower_head=cap,
+            upper_head=cap,
         )
         ax.add_layout(whisker)
 

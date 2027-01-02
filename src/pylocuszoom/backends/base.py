@@ -290,7 +290,7 @@ class PlotBackend(Protocol):
             xerr_upper: Upper error (distance from x).
             color: Line color.
             linewidth: Line width.
-            capsize: Cap size in points.
+            capsize: Length of a cap on each side of the bar, in points.
             zorder: Drawing order.
         """
         ...
