@@ -37,7 +37,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    FiniteFloat,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -76,10 +75,11 @@ class _Config(BaseModel):
     pydantic's own ``ValidationError`` shares the name but not the hierarchy,
     so ``except PyLocusZoomError`` would miss it. An unknown field is an
     error too, so a misspelt or removed option cannot be silently dropped.
-    Subclasses' ``model_config`` merges with this one.
+    Every float field rejects infinity and NaN, so a field needs no marker of
+    its own. Subclasses' ``model_config`` merges with this one.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     def __init__(self, /, **data: Any) -> None:
         try:
@@ -170,7 +170,7 @@ class DisplayConfig(_Config):
     label_top_n: Optional[int] = Field(default=None, ge=0)
     show_recombination: bool = True
     auto_genes: Optional[bool] = None
-    figsize: Tuple[FiniteFloat, FiniteFloat] = (12.0, 8.0)
+    figsize: Tuple[float, float] = (12.0, 8.0)
 
     def with_defaults(self, *, label_top_n: int, auto_genes: bool) -> "DisplayConfig":
         """Return a copy with the unset fields filled from the caller's defaults.
@@ -336,7 +336,7 @@ class LDHeatmapInput(_Config):
 
     matrix: Frame
     snp_ids: Annotated[List[str], BeforeValidator(ordered_snp_ids)]
-    height: float = Field(default=0.25, gt=0, allow_inf_nan=False)
+    height: float = Field(default=0.25, gt=0)
     metric: LDMetric = "r2"
 
 
@@ -595,7 +595,7 @@ class GenomeWideStyle(_Config):
     model_config = ConfigDict(frozen=True)
 
     palette: Optional[Tuple[str, ...]] = None
-    point_size: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    point_size: Optional[float] = Field(default=None, gt=0)
     point_alpha: Optional[float] = Field(default=None, gt=0, le=1)
     title_fontsize: PositiveFontSize = 14
     panel_title_fontsize: Optional[PositiveFontSize] = None
@@ -605,11 +605,11 @@ class GenomeWideStyle(_Config):
     tick_rotation: Optional[int] = None
     chrom_gap: int = Field(default=CHROMOSOME_GAP, ge=0)
     line_style: Literal["-", "--", ":", "-."] = "--"
-    line_width: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    line_width: float = Field(default=1.0, gt=0)
     title_fontweight: Literal["bold", "normal"] = "bold"
-    point_edge_width: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
-    y_headroom: float = Field(default=0.1, ge=0, allow_inf_nan=False)
-    manhattan_qq_width_ratio: float = Field(default=2.5, gt=0, allow_inf_nan=False)
+    point_edge_width: Optional[float] = Field(default=None, ge=0)
+    y_headroom: float = Field(default=0.1, ge=0)
+    manhattan_qq_width_ratio: float = Field(default=2.5, gt=0)
     show_threshold_legend: bool = True
     panel_label_position: Literal["inside", "above"] = "inside"
 
@@ -663,7 +663,7 @@ class ColocConfig(_Config):
     gwas_effect_col: Optional[str] = None
     eqtl_effect_col: Optional[str] = None
     h4_posterior: Optional[float] = Field(default=None, ge=0, le=1)
-    figsize: Tuple[FiniteFloat, FiniteFloat] = (8.0, 8.0)
+    figsize: Tuple[float, float] = (8.0, 8.0)
 
     @model_validator(mode="after")
     def validate_effect_coloring(self) -> "ColocConfig":
